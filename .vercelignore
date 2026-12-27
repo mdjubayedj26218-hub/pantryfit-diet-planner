@@ -1,0 +1,5 @@
+safe-backup
+node_modules
+.git
+.agents
+.DS_Store
