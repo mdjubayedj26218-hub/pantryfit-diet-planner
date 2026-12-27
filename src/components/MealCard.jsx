@@ -181,7 +181,7 @@ export default function MealCard({
                 {source === 'gemini' ? (
                   <>
                     <Sparkles className="h-3 w-3" />
-                    Gemini AI
+                    {recipeEntry?.via === 'server-proxy' ? 'Gemini AI · /api/chat' : 'Gemini AI'}
                   </>
                 ) : (
                   <>

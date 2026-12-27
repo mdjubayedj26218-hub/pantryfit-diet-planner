@@ -105,11 +105,19 @@ export default function Header({
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                   : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
               }`}
-              title="Configure Google AI Studio Gemini API Key"
+              title={
+                apiKeyInfo.source === 'proxy'
+                  ? 'Gemini AI connected safely via /api/chat backend proxy'
+                  : 'Configure Google AI Studio Gemini API Key'
+              }
             >
               <KeyRound className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">
-                {apiKeyInfo.hasKey ? 'Gemini Ready' : 'API Settings'}
+                {apiKeyInfo.source === 'proxy'
+                  ? 'Gemini AI Proxy'
+                  : apiKeyInfo.hasKey
+                    ? 'Gemini Ready'
+                    : 'API Settings'}
               </span>
               <span className="sm:hidden">API</span>
             </button>

@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { GoogleGenAI } from '@google/genai';
+import { handleChatProxy } from './api/chat.js';
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -23,25 +23,7 @@ function readJsonBody(req) {
   });
 }
 
-function extractTextFromInteraction(interaction) {
-  if (typeof interaction?.output_text === 'string' && interaction.output_text.trim()) {
-    return interaction.output_text;
-  }
-  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
-  const texts = [];
-  for (const step of steps) {
-    if (step?.type === 'model_output' && Array.isArray(step.content)) {
-      for (const item of step.content) {
-        if (item?.type === 'text' && typeof item.text === 'string') {
-          texts.push(item.text);
-        }
-      }
-    }
-  }
-  return texts.join('\n').trim();
-}
-
-function ruMessAndGeminiProxyPlugin() {
+function ruMessAndChatProxyPlugin() {
   const attachMiddleware = (server) => {
     server.middlewares.use('/api/ru-mess', async (_req, res) => {
       try {
@@ -72,97 +54,56 @@ function ruMessAndGeminiProxyPlugin() {
       }
     });
 
-    // Local Node proxy using @google/genai Interactions API (supports Google AI Studio AIza & AQ. keys)
-    server.middlewares.use('/api/gemini', async (req, res) => {
-      if (req.method !== 'POST') {
-        res.statusCode = 405;
-        res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ ok: false, message: 'Method not allowed' }));
-        return;
-      }
+    // Server-side Gemini proxy (/api/chat) — keeps GEMINI_API_KEY strictly out of browser bundles
+    server.middlewares.use('/api/chat', async (req, res) => {
+      const mode = server.config?.mode || process.env.NODE_ENV || 'development';
+      const loadedEnv = loadEnv(mode, process.cwd(), '');
+      const serverApiKey = (loadedEnv.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '').trim();
 
-      try {
-        const body = await readJsonBody(req);
-        const apiKey = String(body?.apiKey || '').trim();
-        if (!apiKey) {
+      let body = null;
+      if (req.method === 'POST') {
+        try {
+          body = await readJsonBody(req);
+        } catch (err) {
           res.statusCode = 400;
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ ok: false, status: 400, message: 'Missing API key.' }));
+          res.end(
+            JSON.stringify({
+              ok: false,
+              status: 400,
+              code: 'INVALID_JSON',
+              error: err?.message || 'Invalid JSON body',
+            })
+          );
           return;
         }
-
-        const primaryModel = body?.model || 'gemini-helium';
-        const fallbackModel = body?.fallbackModel || 'gemini-3.5-flash-lite';
-        const ai = new GoogleGenAI({ apiKey });
-
-        const runInteraction = async (model) =>
-          ai.interactions.create({
-            model,
-            input: body?.input || '',
-            store: false,
-            ...(body?.response_format ? { response_format: body.response_format } : {}),
-            ...(body?.generation_config ? { generation_config: body.generation_config } : {}),
-          });
-
-        let usedModel = primaryModel;
-        let interaction;
-        try {
-          interaction = await runInteraction(primaryModel);
-        } catch (err) {
-          const msg = String(err?.message || '').toLowerCase();
-          if (
-            fallbackModel &&
-            fallbackModel !== primaryModel &&
-            (err?.status === 503 || msg.includes('service_unavailable') || msg.includes('high demand'))
-          ) {
-            usedModel = fallbackModel;
-            interaction = await runInteraction(fallbackModel);
-          } else {
-            throw err;
-          }
-        }
-
-        res.setHeader('Content-Type', 'application/json');
-        res.end(
-          JSON.stringify({
-            ok: true,
-            model: usedModel,
-            text: extractTextFromInteraction(interaction),
-          })
-        );
-      } catch (err) {
-        res.statusCode = 200;
-        res.setHeader('Content-Type', 'application/json');
-        res.end(
-          JSON.stringify({
-            ok: false,
-            status: err?.status || err?.code || 500,
-            message: err?.message || 'Gemini request failed',
-          })
-        );
       }
+
+      const result = await handleChatProxy({
+        method: req.method,
+        body,
+        envKey: serverApiKey,
+      });
+
+      res.statusCode = result.status;
+      for (const [k, v] of Object.entries(result.headers)) {
+        res.setHeader(k, v);
+      }
+      res.end(result.payload ? JSON.stringify(result.payload) : '');
     });
   };
 
   return {
-    name: 'ru-mess-and-gemini-proxy',
+    name: 'ru-mess-and-chat-proxy',
     configureServer: attachMiddleware,
     configurePreviewServer: attachMiddleware,
   };
 }
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
-  const envApiKey = env.VITE_GEMINI_API_KEY || env.GEMINI_API_KEY || '';
-
-  return {
-    plugins: [react(), tailwindcss(), ruMessAndGeminiProxyPlugin()],
-    define: {
-      __ENV_GEMINI_API_KEY__: JSON.stringify(envApiKey),
-    },
-    test: {
-      environment: 'node',
-      exclude: ['**/node_modules/**', '**/dist/**', 'safe-backup/**'],
-    },
-  };
-});
+export default defineConfig(() => ({
+  plugins: [react(), tailwindcss(), ruMessAndChatProxyPlugin()],
+  test: {
+    environment: 'node',
+    exclude: ['**/node_modules/**', '**/dist/**', 'safe-backup/**'],
+  },
+}));

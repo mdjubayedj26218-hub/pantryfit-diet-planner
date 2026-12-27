@@ -7,16 +7,18 @@
  *
  * Supports both Google AI Studio `AIza...` keys and `AQ....` authorization keys.
  *
- * Key resolution priority:
- *   1. User-saved API key in localStorage (via the API Settings modal)
- *   2. .env key (`VITE_GEMINI_API_KEY` or `GEMINI_API_KEY` injected by Vite)
- *   3. Graceful offline rule-based fallback recipe builder
+ * Execution & key resolution priority:
+ *   1. Optional personal API key saved by the user in localStorage (API Settings)
+ *   2. Secured Backend Proxy (`POST /api/chat`) — uses hidden server GEMINI_API_KEY
+ *   3. Optional static client env (`VITE_GEMINI_API_KEY` if explicitly set)
+ *   4. Graceful offline rule-based fallback builder
  */
 
 export const GEMINI_MODEL = 'gemini-helium';
 export const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 export const GEMINI_FAST_MODEL = 'gemini-3.5-flash-lite';
 export const INTERACTIONS_REST_URL = 'https://generativelanguage.googleapis.com/v1/interactions';
+export const BACKEND_CHAT_ENDPOINT = '/api/chat';
 export const STORAGE_KEY_GEMINI_API = 'pantryfit_v1_gemini_api_key';
 const STORAGE_KEY_OUTSIDE_CACHE = 'pantryfit_v1_outside_meal_cache';
 const outsideMealMemoryCache = new Map();
@@ -118,20 +120,58 @@ export const OUTSIDE_MEAL_SCHEMA = {
   required: ['dishName', 'dietType', 'per100g', 'portionOptions', 'nutritionNotes'],
 };
 
-export function getEnvApiKey() {
-  try {
-    // eslint-disable-next-line no-undef
-    if (typeof __ENV_GEMINI_API_KEY__ !== 'undefined' && __ENV_GEMINI_API_KEY__) {
-      // eslint-disable-next-line no-undef
-      return String(__ENV_GEMINI_API_KEY__).trim();
-    }
-  } catch {
-    // ignore in non-Vite test runners
+let proxyStatusState = {
+  checked: false,
+  configured: false,
+  defaultModel: GEMINI_MODEL,
+  fastModel: GEMINI_FAST_MODEL,
+};
+
+export function setProxyStatus(patch) {
+  proxyStatusState = { ...proxyStatusState, ...patch };
+}
+
+export function getProxyStatus() {
+  return { ...proxyStatusState };
+}
+
+export async function checkChatProxyStatus(endpoint = BACKEND_CHAT_ENDPOINT) {
+  if (typeof fetch === 'undefined') {
+    return { ...proxyStatusState };
   }
+  try {
+    const signal =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(4000)
+        : undefined;
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      cache: 'no-store',
+      ...(signal ? { signal } : {}),
+    });
+    const contentType = res.headers?.get?.('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      proxyStatusState = { ...proxyStatusState, checked: true, configured: false };
+      return { ...proxyStatusState };
+    }
+    const data = await res.json();
+    proxyStatusState = {
+      checked: true,
+      configured: Boolean(data?.configured),
+      defaultModel: data?.models?.default || GEMINI_MODEL,
+      fastModel: data?.models?.fast || GEMINI_FAST_MODEL,
+    };
+    return { ...proxyStatusState };
+  } catch {
+    proxyStatusState = { ...proxyStatusState, checked: true, configured: false };
+    return { ...proxyStatusState };
+  }
+}
+
+export function getEnvApiKey() {
+  // Never read server-only GEMINI_API_KEY in client code; only allow explicit VITE_ override if needed.
   if (typeof import.meta !== 'undefined' && import.meta.env) {
-    return String(
-      import.meta.env.VITE_GEMINI_API_KEY || import.meta.env.GEMINI_API_KEY || ''
-    ).trim();
+    return String(import.meta.env.VITE_GEMINI_API_KEY || '').trim();
   }
   return '';
 }
@@ -176,6 +216,16 @@ export function getActiveApiKeyInfo() {
       source: 'localStorage',
       maskedKey: maskApiKey(stored),
       hasKey: true,
+      proxyConfigured: proxyStatusState.configured,
+    };
+  }
+  if (proxyStatusState.configured) {
+    return {
+      apiKey: '',
+      source: 'proxy',
+      maskedKey: 'Secured via /api/chat',
+      hasKey: true,
+      proxyConfigured: true,
     };
   }
   const envKey = getEnvApiKey();
@@ -185,6 +235,7 @@ export function getActiveApiKeyInfo() {
       source: 'env',
       maskedKey: maskApiKey(envKey),
       hasKey: true,
+      proxyConfigured: proxyStatusState.configured,
     };
   }
   return {
@@ -192,6 +243,7 @@ export function getActiveApiKeyInfo() {
     source: 'none',
     maskedKey: '',
     hasKey: false,
+    proxyConfigured: proxyStatusState.configured,
   };
 }
 
@@ -326,14 +378,24 @@ export function parseGeminiRecipeResponse(rawText) {
   };
 }
 
-function classifyGeminiError(err) {
+function classifyGeminiError(err, { viaProxy = false } = {}) {
   const rawMsg = String(err?.message || err || '');
   const msg = rawMsg.toLowerCase();
   const status = err?.status || err?.code;
+  const code = String(err?.code || '');
+
+  if (code === 'PROXY_NOT_CONFIGURED' || code === 'PROXY_UNAVAILABLE') {
+    return {
+      code: 'NO_API_KEY',
+      message:
+        'Offline AI fallback active (server GEMINI_API_KEY is not configured yet). Add a personal key in API Settings or set GEMINI_API_KEY on the server.',
+    };
+  }
 
   if (
     status === 401 ||
     status === 403 ||
+    code === 'UPSTREAM_INVALID_KEY' ||
     msg.includes('api_key_invalid') ||
     msg.includes('api key not valid') ||
     msg.includes('permission') ||
@@ -341,30 +403,95 @@ function classifyGeminiError(err) {
   ) {
     return {
       code: 'INVALID_KEY',
-      message: 'Your Gemini API key appears invalid or unauthorized. Check API Settings to update it.',
+      message: viaProxy
+        ? 'The server Gemini API key appears invalid or unauthorized. Update Vercel GEMINI_API_KEY or set a personal key in API Settings.'
+        : 'Your Gemini API key appears invalid or unauthorized. Check API Settings to update it.',
     };
   }
-  if (status === 429 || msg.includes('quota') || msg.includes('rate limit') || msg.includes('resource_exhausted')) {
+  if (
+    status === 429 ||
+    code === 'RATE_LIMIT' ||
+    msg.includes('quota') ||
+    msg.includes('rate limit') ||
+    msg.includes('resource_exhausted')
+  ) {
     return {
       code: 'RATE_LIMIT',
-      message: 'Gemini API rate limit reached. Showing our offline chef recipe instead — try again shortly.',
+      message: 'Gemini API rate limit reached. Showing our offline chef result instead — try again shortly.',
     };
   }
-  if (status === 503 || msg.includes('service_unavailable') || msg.includes('high demand')) {
+  if (
+    status === 503 ||
+    code === 'UPSTREAM_UNAVAILABLE' ||
+    msg.includes('service_unavailable') ||
+    msg.includes('high demand')
+  ) {
     return {
       code: 'RATE_LIMIT',
-      message: 'Gemini servers are experiencing high demand right now. Showing our offline chef recipe instead.',
+      message: 'Gemini servers are experiencing high demand right now. Showing our offline result instead.',
     };
   }
   if (msg.includes('failed to fetch') || msg.includes('network') || msg.includes('offline')) {
     return {
       code: 'NETWORK_ERROR',
-      message: 'Network unavailable for Gemini API. Showing our offline chef recipe instead.',
+      message: 'Network unavailable for Gemini API. Showing our offline result instead.',
     };
   }
   return {
     code: 'API_ERROR',
-    message: 'Could not reach Gemini right now. Showing a smart offline recipe built from your ingredients.',
+    message: 'Could not reach Gemini right now. Showing a smart offline estimate built from your ingredients.',
+  };
+}
+
+export async function callBackendChatProxy({
+  endpoint = BACKEND_CHAT_ENDPOINT,
+  task = 'chat',
+  input,
+  responseFormat,
+  generationConfig,
+  primaryModel = GEMINI_MODEL,
+  secondaryModel = GEMINI_FALLBACK_MODEL,
+}) {
+  const signal =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(15000)
+      : undefined;
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    ...(signal ? { signal } : {}),
+    body: JSON.stringify({
+      task,
+      input,
+      model: primaryModel,
+      fallbackModel: secondaryModel,
+      ...(responseFormat ? { response_format: responseFormat } : {}),
+      ...(generationConfig ? { generation_config: generationConfig } : {}),
+    }),
+  });
+
+  const contentType = res.headers?.get?.('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    const err = new Error('Backend /api/chat endpoint is not active on this host.');
+    err.status = res.status || 404;
+    err.code = 'PROXY_UNAVAILABLE';
+    throw err;
+  }
+
+  const data = await res.json();
+  if (!res.ok || !data?.ok) {
+    const err = new Error(data?.error || data?.message || `HTTP ${res.status}`);
+    err.status = data?.status || res.status || 500;
+    err.code = data?.code || 'UPSTREAM_ERROR';
+    throw err;
+  }
+
+  proxyStatusState = { ...proxyStatusState, checked: true, configured: true };
+  return {
+    model: data?.model || primaryModel,
+    text: String(data?.text || ''),
+    via: 'server-proxy',
   };
 }
 
@@ -446,9 +573,9 @@ async function invokeGeminiInteraction({
 }
 
 /**
- * Generates a structured recipe via Gemini Interactions API (`gemini-helium`),
- * automatically falling back to the deterministic offline chef builder if
- * no key exists or an API call fails.
+ * Generates a structured recipe via /api/chat backend proxy (preferred for visitors
+ * so the owner's GEMINI_API_KEY stays hidden) or a personal client key if provided,
+ * falling back to the deterministic offline chef builder if unconfigured or offline.
  */
 export async function generateMealRecipe({
   meal,
@@ -458,6 +585,7 @@ export async function generateMealRecipe({
   previousRecipeName = '',
   variationIndex = 0,
   overrideApiKey = '',
+  proxyEndpoint = '',
 }) {
   if (!meal || !meal.items || meal.items.length === 0) {
     return {
@@ -467,11 +595,19 @@ export async function generateMealRecipe({
     };
   }
 
-  const keyInfo = overrideApiKey
-    ? { apiKey: overrideApiKey.trim(), source: 'override', hasKey: Boolean(overrideApiKey.trim()) }
-    : getActiveApiKeyInfo();
+  const explicitKey = String(
+    overrideApiKey || getStoredApiKey() || getEnvApiKey() || ''
+  ).trim();
+  const explicitSource = overrideApiKey
+    ? 'override'
+    : getStoredApiKey()
+      ? 'localStorage'
+      : getEnvApiKey()
+        ? 'env'
+        : 'none';
+  const useBackendProxy = !explicitKey && (Boolean(proxyEndpoint) || typeof window !== 'undefined');
 
-  if (!keyInfo.hasKey) {
+  if (!explicitKey && !useBackendProxy) {
     const fallback = buildFallbackRecipe({ meal, dietMode, includeEggs, variationIndex });
     return {
       recipe: fallback,
@@ -492,18 +628,31 @@ export async function generateMealRecipe({
       variationIndex,
     });
 
-    const response = await invokeGeminiInteraction({
-      apiKey: keyInfo.apiKey,
-      input: prompt,
-      responseFormat: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: RECIPE_RESPONSE_SCHEMA,
-      },
-      generationConfig: {
-        thinking_level: 'minimal',
-      },
-    });
+    const responseFormat = {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: RECIPE_RESPONSE_SCHEMA,
+    };
+    const generationConfig = {
+      thinking_level: 'minimal',
+    };
+
+    const response = useBackendProxy
+      ? await callBackendChatProxy({
+          endpoint: proxyEndpoint || BACKEND_CHAT_ENDPOINT,
+          task: 'recipe',
+          input: prompt,
+          responseFormat,
+          generationConfig,
+          primaryModel: GEMINI_MODEL,
+          secondaryModel: GEMINI_FALLBACK_MODEL,
+        })
+      : await invokeGeminiInteraction({
+          apiKey: explicitKey,
+          input: prompt,
+          responseFormat,
+          generationConfig,
+        });
 
     const rawText = typeof response?.text === 'string' ? response.text : '';
     const recipe = parseGeminiRecipeResponse(rawText);
@@ -512,11 +661,12 @@ export async function generateMealRecipe({
       recipe,
       source: 'gemini',
       model: response?.model || GEMINI_MODEL,
-      keySource: keyInfo.source,
+      keySource: useBackendProxy ? 'proxy' : explicitSource,
+      via: useBackendProxy ? 'server-proxy' : 'direct',
       notice: null,
     };
   } catch (err) {
-    const classified = classifyGeminiError(err);
+    const classified = classifyGeminiError(err, { viaProxy: useBackendProxy });
     const fallback = buildFallbackRecipe({ meal, dietMode, includeEggs, variationIndex });
     return {
       recipe: fallback,
@@ -529,41 +679,70 @@ export async function generateMealRecipe({
 
 /**
  * Lightweight validation check used by the API Settings modal "Test Connection" button.
+ * Tests either a supplied personal key OR the `/api/chat` backend proxy when empty.
  */
-export async function testGeminiApiKey(apiKey) {
+export async function testGeminiApiKey(
+  apiKey = '',
+  { testProxy = false, proxyEndpoint = BACKEND_CHAT_ENDPOINT } = {}
+) {
   const cleanKey = String(apiKey || '').trim();
-  if (!cleanKey) {
+  const shouldTestProxy =
+    !cleanKey && (testProxy || proxyStatusState.configured || typeof window !== 'undefined');
+
+  if (!cleanKey && !shouldTestProxy) {
     return { ok: false, message: 'Please enter an API key first.' };
   }
 
   try {
-    const res = await invokeGeminiInteraction({
-      apiKey: cleanKey,
-      primaryModel: GEMINI_FAST_MODEL,
-      secondaryModel: GEMINI_MODEL,
-      input: 'Respond with JSON: {"status":"ok"}',
-      responseFormat: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: { status: { type: 'string' } },
-          required: ['status'],
-        },
-      },
-      generationConfig: {
-        thinking_level: 'minimal',
-      },
-    });
+    const testSchema = {
+      type: 'object',
+      properties: { status: { type: 'string' } },
+      required: ['status'],
+    };
+
+    const res = shouldTestProxy
+      ? await callBackendChatProxy({
+          endpoint: proxyEndpoint,
+          task: 'health_check',
+          primaryModel: GEMINI_FAST_MODEL,
+          secondaryModel: GEMINI_MODEL,
+          input: 'Respond with JSON: {"status":"ok"}',
+          responseFormat: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: testSchema,
+          },
+          generationConfig: {
+            thinking_level: 'minimal',
+          },
+        })
+      : await invokeGeminiInteraction({
+          apiKey: cleanKey,
+          primaryModel: GEMINI_FAST_MODEL,
+          secondaryModel: GEMINI_MODEL,
+          input: 'Respond with JSON: {"status":"ok"}',
+          responseFormat: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: testSchema,
+          },
+          generationConfig: {
+            thinking_level: 'minimal',
+          },
+        });
+
     if (res?.text) {
       return {
         ok: true,
-        message: `Connected to ${res.model || GEMINI_MODEL} via Gemini Interactions API successfully.`,
+        via: shouldTestProxy ? 'server-proxy' : 'direct',
+        message: shouldTestProxy
+          ? `Connected securely through /api/chat backend proxy (${res.model || GEMINI_FAST_MODEL}). Hidden GEMINI_API_KEY stayed on server.`
+          : `Connected to ${res.model || GEMINI_MODEL} via Gemini Interactions API successfully.`,
       };
     }
     return { ok: false, message: 'Received empty response from Gemini.' };
   } catch (err) {
-    const classified = classifyGeminiError(err);
+    const classified = classifyGeminiError(err, { viaProxy: shouldTestProxy });
     return { ok: false, message: classified.message };
   }
 }
@@ -1161,9 +1340,9 @@ function setCachedOutsideMeal(cacheKey, value) {
 }
 
 /**
- * Analyzes any ordered/outside dish using Gemini Interactions API (`gemini-3.5-flash-lite`
- * fast path with `gemini-helium` fallback) to return accurate per-100g macros + micronutrients
- * and 3–4 clickable portion options. Caches results for instant repeat lookups.
+ * Analyzes any ordered/outside dish via `/api/chat` backend proxy (or personal key
+ * if saved locally), using `gemini-3.5-flash-lite` fast path with `gemini-helium`
+ * fallback to return accurate per-100g macros + micronutrients and 3–4 portion options.
  */
 export async function analyzeOutsideMeal({
   dishQuery,
@@ -1173,17 +1352,19 @@ export async function analyzeOutsideMeal({
   targetMealCalories = 500,
   targetMealProtein = 30,
   overrideApiKey = '',
+  proxyEndpoint = '',
 }) {
   const cleanQuery = String(dishQuery || '').trim();
   if (!cleanQuery) {
     throw new Error('Please type what food you ordered or ate instead.');
   }
 
-  const keyInfo = overrideApiKey
-    ? { apiKey: overrideApiKey.trim(), source: 'override', hasKey: Boolean(overrideApiKey.trim()) }
-    : getActiveApiKeyInfo();
+  const explicitKey = String(
+    overrideApiKey || getStoredApiKey() || getEnvApiKey() || ''
+  ).trim();
+  const useBackendProxy = !explicitKey && (Boolean(proxyEndpoint) || typeof window !== 'undefined');
 
-  if (!keyInfo.hasKey) {
+  if (!explicitKey && !useBackendProxy) {
     return {
       analysis: buildFallbackOutsideMealAnalysis({ dishQuery: cleanQuery, dietMode }),
       source: 'fallback',
@@ -1209,20 +1390,33 @@ export async function analyzeOutsideMeal({
       targetMealProtein,
     });
 
-    const response = await invokeGeminiInteraction({
-      apiKey: keyInfo.apiKey,
-      primaryModel: GEMINI_FAST_MODEL,
-      secondaryModel: GEMINI_MODEL,
-      input: prompt,
-      responseFormat: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: OUTSIDE_MEAL_SCHEMA,
-      },
-      generationConfig: {
-        thinking_level: 'minimal',
-      },
-    });
+    const responseFormat = {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: OUTSIDE_MEAL_SCHEMA,
+    };
+    const generationConfig = {
+      thinking_level: 'minimal',
+    };
+
+    const response = useBackendProxy
+      ? await callBackendChatProxy({
+          endpoint: proxyEndpoint || BACKEND_CHAT_ENDPOINT,
+          task: 'outside_meal',
+          input: prompt,
+          responseFormat,
+          generationConfig,
+          primaryModel: GEMINI_FAST_MODEL,
+          secondaryModel: GEMINI_MODEL,
+        })
+      : await invokeGeminiInteraction({
+          apiKey: explicitKey,
+          primaryModel: GEMINI_FAST_MODEL,
+          secondaryModel: GEMINI_MODEL,
+          input: prompt,
+          responseFormat,
+          generationConfig,
+        });
 
     const rawText = typeof response?.text === 'string' ? response.text : '';
     const cleaned = rawText
@@ -1237,13 +1431,14 @@ export async function analyzeOutsideMeal({
     const finalResult = {
       analysis,
       source: 'gemini',
+      via: useBackendProxy ? 'server-proxy' : 'direct',
       model: response?.model || GEMINI_FAST_MODEL,
       notice: null,
     };
     setCachedOutsideMeal(cacheKey, finalResult);
     return finalResult;
   } catch (err) {
-    const classified = classifyGeminiError(err);
+    const classified = classifyGeminiError(err, { viaProxy: useBackendProxy });
     return {
       analysis: buildFallbackOutsideMealAnalysis({ dishQuery: cleanQuery, dietMode }),
       source: 'fallback',

@@ -22,6 +22,7 @@ import { calculateNutritionProfile, formatWeight } from './utils/nutritionEngine
 import { generateCompleteDietPlan } from './utils/mealPlanner';
 import {
   getActiveApiKeyInfo,
+  checkChatProxyStatus,
   saveStoredApiKey,
   clearStoredApiKey,
   generateMealRecipe,
@@ -163,6 +164,18 @@ export default function App() {
   const [modeSwitchNotice, setModeSwitchNotice] = useState('');
   const [apiModalOpen, setApiModalOpen] = useState(false);
   const [apiKeyInfo, setApiKeyInfo] = useState(() => getActiveApiKeyInfo());
+
+  useEffect(() => {
+    let cancelled = false;
+    checkChatProxyStatus().then(() => {
+      if (!cancelled) {
+        setApiKeyInfo(getActiveApiKeyInfo());
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Daily rollover check for RU Mess Auto-Sync
   useEffect(() => {
@@ -507,6 +520,10 @@ export default function App() {
         variationIndex: nextVariation,
       });
 
+      if (result.via === 'server-proxy') {
+        setApiKeyInfo(getActiveApiKeyInfo());
+      }
+
       if (result.recipe) {
         setRecipesByMeal((prev) => ({
           ...prev,
@@ -543,6 +560,10 @@ export default function App() {
         targetMealProtein: meal.targetProtein,
       });
 
+      if (result.via === 'server-proxy') {
+        setApiKeyInfo(getActiveApiKeyInfo());
+      }
+
       const options = result.analysis.portionOptions;
       const defaultOpt = options[Math.min(1, options.length - 1)] || options[0];
 
@@ -561,6 +582,7 @@ export default function App() {
             portionLabel: `${defaultOpt.label} (${defaultOpt.grams}g)`,
             nutritionNotes: result.analysis.nutritionNotes,
             source: result.source,
+            via: result.via || null,
             noticeCode: result.noticeCode || null,
             notice: result.notice || null,
           },
@@ -785,6 +807,7 @@ export default function App() {
       <ApiSettingsModal
         isOpen={apiModalOpen}
         onClose={() => setApiModalOpen(false)}
+        apiKeyInfo={apiKeyInfo}
         onSaveKey={handleSaveApiKey}
         onClearKey={handleClearApiKey}
       />

@@ -199,7 +199,7 @@ export default function ReplaceMealPanel({
               {overrideMeta.source === 'gemini' ? (
                 <>
                   <Sparkles className="h-3 w-3" />
-                  Gemini AI
+                  {overrideMeta.via === 'server-proxy' ? 'Gemini AI · /api/chat' : 'Gemini AI'}
                 </>
               ) : (
                 <>

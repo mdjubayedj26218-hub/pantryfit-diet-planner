@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { FOOD_BY_ID } from '../data/foodDatabase';
+import { handleChatProxy } from '../../api/chat.js';
 import {
   GEMINI_MODEL,
   buildRecipePrompt,
@@ -9,8 +10,8 @@ import {
   generateMealRecipe,
   isAuthorizationApiKey,
   normalizeOutsideMealAnalysis,
-  buildFallbackOutsideMealAnalysis,
   analyzeOutsideMeal,
+  testGeminiApiKey,
 } from './geminiService';
 
 const sampleMeal = {
@@ -162,5 +163,123 @@ describe('geminiService (Interactions API + gemini-helium)', () => {
     expect(res.analysis.portionOptions.length).toBe(3);
     expect(res.analysis.per100g.calories).toBeGreaterThan(140);
     expect(res.analysis.per100g.b12).toBeGreaterThan(0);
+  });
+});
+
+describe('/api/chat backend proxy', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reports proxy configuration on GET without ever exposing the API key', async () => {
+    const fakeSecret = 'AQ.SecretKeyShouldNeverLeak12345';
+    const configuredRes = await handleChatProxy({
+      method: 'GET',
+      envKey: fakeSecret,
+    });
+    expect(configuredRes.status).toBe(200);
+    expect(configuredRes.payload.configured).toBe(true);
+    expect(JSON.stringify(configuredRes.payload)).not.toContain('SecretKeyShouldNeverLeak');
+
+    const unconfiguredRes = await handleChatProxy({
+      method: 'GET',
+      envKey: '',
+    });
+    expect(unconfiguredRes.status).toBe(200);
+    expect(unconfiguredRes.payload.configured).toBe(false);
+  });
+
+  it('returns 503 PROXY_NOT_CONFIGURED on POST when server key is missing', async () => {
+    const res = await handleChatProxy({
+      method: 'POST',
+      body: { task: 'recipe', input: 'Create dinner recipe' },
+      envKey: '',
+    });
+    expect(res.status).toBe(503);
+    expect(res.payload.ok).toBe(false);
+    expect(res.payload.code).toBe('PROXY_NOT_CONFIGURED');
+  });
+
+  it('attaches hidden server key in clientFactory and falls back cleanly on transient 503', async () => {
+    const calls = [];
+    const clientFactory = (key) => {
+      expect(key).toBe('AQ.ServerSecretKeyXYZ');
+      return {
+        interactions: {
+          create: async (args) => {
+            calls.push(args);
+            if (calls.length === 1) {
+              const err = new Error('service_unavailable');
+              err.status = 503;
+              throw err;
+            }
+            return {
+              model: args.model,
+              output_text: '{"status":"ok"}',
+            };
+          },
+        },
+      };
+    };
+
+    const res = await handleChatProxy({
+      method: 'POST',
+      body: {
+        task: 'outside_meal',
+        input: 'Analyze chicken biryani',
+      },
+      envKey: 'AQ.ServerSecretKeyXYZ',
+      clientFactory,
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.payload.ok).toBe(true);
+    expect(res.payload.via).toBe('server-proxy');
+    expect(res.payload.model).toBe('gemini-helium');
+    expect(calls[0].model).toBe('gemini-3.5-flash-lite');
+    expect(calls[0].store).toBe(false);
+    expect(JSON.stringify(res.payload)).not.toContain('ServerSecretKeyXYZ');
+  });
+
+  it('routes frontend recipe and health checks through /api/chat without client API keys', async () => {
+    const recordedRequests = [];
+    vi.stubGlobal('fetch', async (url, init) => {
+      recordedRequests.push({ url, init, body: JSON.parse(init.body) });
+      const textPayload =
+        recordedRequests[recordedRequests.length - 1].body.task === 'health_check'
+          ? '{"status":"ok"}'
+          : JSON.stringify({
+              recipeName: 'Proxied Palak Paneer Bowl',
+              prepTime: '10 mins',
+              cookTime: '12 mins',
+              ingredientsWithMeasurements: ['80g paneer', '100g spinach'],
+              stepByStepInstructions: ['Cook spinach', 'Simmer paneer'],
+              healthyCookingTip: 'Finish with lemon juice.',
+            });
+      return new Response(
+        JSON.stringify({ ok: true, model: 'gemini-helium', text: textPayload, via: 'server-proxy' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    const recipeRes = await generateMealRecipe({
+      meal: sampleMeal,
+      dietMode: 'veg',
+      includeEggs: false,
+      proxyEndpoint: '/api/chat',
+    });
+
+    expect(recipeRes.source).toBe('gemini');
+    expect(recipeRes.via).toBe('server-proxy');
+    expect(recipeRes.recipe.recipeName).toBe('Proxied Palak Paneer Bowl');
+    expect(recordedRequests[0].url).toBe('/api/chat');
+    expect(recordedRequests[0].body.apiKey).toBeUndefined();
+
+    const healthRes = await testGeminiApiKey('', {
+      testProxy: true,
+      proxyEndpoint: '/api/chat',
+    });
+    expect(healthRes.ok).toBe(true);
+    expect(healthRes.via).toBe('server-proxy');
   });
 });

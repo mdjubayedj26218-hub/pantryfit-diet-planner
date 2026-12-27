@@ -9,6 +9,7 @@ import {
   Sparkles,
   Trash2,
   Loader2,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   GEMINI_MODEL,
@@ -21,6 +22,7 @@ import {
 export default function ApiSettingsModal({
   isOpen,
   onClose,
+  apiKeyInfo,
   onSaveKey,
   onClearKey,
 }) {
@@ -30,6 +32,8 @@ export default function ApiSettingsModal({
   const [testResult, setTestResult] = useState(null);
 
   const envKeyPresent = Boolean(getEnvApiKey());
+  const proxyConfigured = Boolean(apiKeyInfo?.proxyConfigured);
+  const hasStoredKey = Boolean(getStoredApiKey());
 
   useEffect(() => {
     if (isOpen) {
@@ -42,10 +46,14 @@ export default function ApiSettingsModal({
   if (!isOpen) return null;
 
   const handleTest = async () => {
-    const keyToTest = inputKey.trim() || getEnvApiKey();
+    const trimmed = inputKey.trim();
     setTesting(true);
     setTestResult(null);
-    const result = await testGeminiApiKey(keyToTest);
+    const result = trimmed
+      ? await testGeminiApiKey(trimmed)
+      : envKeyPresent
+        ? await testGeminiApiKey(getEnvApiKey())
+        : await testGeminiApiKey('', { testProxy: true });
     setTestResult(result);
     setTesting(false);
   };
@@ -62,6 +70,8 @@ export default function ApiSettingsModal({
     onClearKey();
   };
 
+  const canTest = Boolean(inputKey.trim() || envKeyPresent || proxyConfigured);
+
   return (
     <div
       className="no-print fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 p-4 backdrop-blur-xs"
@@ -77,10 +87,10 @@ export default function ApiSettingsModal({
             </div>
             <div>
               <h2 id="api-settings-title" className="font-display text-base font-bold text-stone-900">
-                Gemini AI Recipe Settings
+                Gemini AI Connection Settings
               </h2>
               <p className="text-xs text-stone-500">
-                Direct integration with Google AI Studio (<code className="font-mono">{GEMINI_MODEL}</code>)
+                Powered by Google Gemini Interactions API (<code className="font-mono">{GEMINI_MODEL}</code>)
               </p>
             </div>
           </div>
@@ -95,15 +105,31 @@ export default function ApiSettingsModal({
         </div>
 
         <form onSubmit={handleSave} className="space-y-4 p-5">
-          {envKeyPresent && (
+          {proxyConfigured && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950">
+              <ShieldCheck className="mt-0.5 h-4.5 w-4.5 shrink-0 text-emerald-700" />
+              <div>
+                <p className="font-semibold">
+                  Backend Proxy Active (<code className="font-mono">/api/chat</code>)
+                </p>
+                <p className="mt-0.5 text-emerald-900/90">
+                  All recipe &amp; outside-meal nutrition requests route securely through{' '}
+                  <code className="font-mono">/api/chat</code> using the server&apos;s hidden{' '}
+                  <code className="font-mono">GEMINI_API_KEY</code>. Visitors never see the key and
+                  don&apos;t need to enter anything.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {!proxyConfigured && envKeyPresent && (
             <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
               <div>
-                <p className="font-semibold">Environment key detected (.env)</p>
+                <p className="font-semibold">Static environment key active</p>
                 <p className="mt-0.5 text-emerald-800/90">
-                  A key from <code className="font-mono">VITE_GEMINI_API_KEY</code> /{' '}
-                  <code className="font-mono">GEMINI_API_KEY</code> is available. Saving a key below
-                  will override it in your browser&apos;s <code className="font-mono">localStorage</code>.
+                  Using <code className="font-mono">VITE_GEMINI_API_KEY</code>. Saving a personal key
+                  below overrides it in <code className="font-mono">localStorage</code>.
                 </p>
               </div>
             </div>
@@ -111,7 +137,9 @@ export default function ApiSettingsModal({
 
           <div>
             <label htmlFor="gemini-key-input" className="block text-xs font-semibold text-stone-700">
-              Google AI Studio API Key (stored locally in browser)
+              {proxyConfigured
+                ? 'Optional Personal Override Key (leave blank to keep using /api/chat proxy)'
+                : 'Google AI Studio API Key (stored locally in browser)'}
             </label>
             <div className="relative mt-1.5">
               <input
@@ -122,7 +150,11 @@ export default function ApiSettingsModal({
                   setInputKey(e.target.value);
                   setTestResult(null);
                 }}
-                placeholder="AQ.... or AIzaSy..."
+                placeholder={
+                  proxyConfigured
+                    ? 'Leave blank to use hidden server key via /api/chat'
+                    : 'AQ.... or AIzaSy...'
+                }
                 autoComplete="off"
                 className="w-full rounded-xl border border-stone-300 bg-stone-50/60 py-2.5 pr-10 pl-3.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/20 focus:outline-none"
               />
@@ -136,10 +168,9 @@ export default function ApiSettingsModal({
               </button>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-stone-500">
-              Supports Google AI Studio authorization keys (<code>AQ....</code> and{' '}
-              <code>AIza...</code>) via the Gemini Interactions API (<code>{GEMINI_MODEL}</code>).
-              Your key stays strictly in your browser&apos;s <code>localStorage</code>. Without a
-              key, PantryFit uses its smart offline chef builder.
+              {proxyConfigured
+                ? 'If you ever want to test with your own personal key instead of the shared server proxy, paste an AIza... or AQ.... key here (kept only in your browser localStorage).'
+                : `Supports Google AI Studio authorization keys (AQ.... and AIza...) via the Gemini Interactions API (${GEMINI_MODEL}). Without a key or server proxy, PantryFit uses its smart offline chef builder.`}
             </p>
             {inputKey.trim() && (
               <p className="mt-1 text-[11px] font-semibold text-emerald-800">
@@ -173,7 +204,7 @@ export default function ApiSettingsModal({
               <button
                 type="button"
                 onClick={handleTest}
-                disabled={testing || (!inputKey.trim() && !envKeyPresent)}
+                disabled={testing || !canTest}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
               >
                 {testing ? (
@@ -181,17 +212,17 @@ export default function ApiSettingsModal({
                 ) : (
                   <Sparkles className="h-3.5 w-3.5 text-emerald-700" />
                 )}
-                Test Connection
+                {!inputKey.trim() && proxyConfigured ? 'Test /api/chat Proxy' : 'Test Connection'}
               </button>
 
-              {getStoredApiKey() && (
+              {hasStoredKey && (
                 <button
                   type="button"
                   onClick={handleClear}
                   className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Clear Saved
+                  {proxyConfigured ? 'Revert to Proxy' : 'Clear Saved'}
                 </button>
               )}
             </div>
@@ -208,7 +239,11 @@ export default function ApiSettingsModal({
                 type="submit"
                 className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 cursor-pointer"
               >
-                Save Key
+                {inputKey.trim()
+                  ? 'Save Personal Key'
+                  : proxyConfigured
+                    ? 'Use /api/chat Proxy'
+                    : 'Save Key'}
               </button>
             </div>
           </div>
