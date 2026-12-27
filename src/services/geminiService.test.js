@@ -235,7 +235,7 @@ describe('/api/chat backend proxy', () => {
     expect(res.status).toBe(200);
     expect(res.payload.ok).toBe(true);
     expect(res.payload.via).toBe('server-proxy');
-    expect(res.payload.model).toBe('gemini-helium');
+    expect(res.payload.model).toBe('gemini-3.1-flash-lite');
     expect(calls[0].model).toBe('gemini-3.5-flash-lite');
     expect(calls[0].store).toBe(false);
     expect(JSON.stringify(res.payload)).not.toContain('ServerSecretKeyXYZ');

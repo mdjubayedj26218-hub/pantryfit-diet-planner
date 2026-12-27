@@ -9,7 +9,7 @@
 import { GoogleGenAI } from '@google/genai';
 
 export const DEFAULT_CHAT_MODEL = 'gemini-3.5-flash-lite';
-export const FALLBACK_CHAT_MODEL = 'gemini-helium';
+export const FALLBACK_CHAT_MODEL = 'gemini-3.1-flash-lite';
 export const FAST_CHAT_MODEL = 'gemini-3.5-flash-lite';
 export const ALLOWED_CHAT_MODELS = new Set([
   'gemini-helium',
@@ -104,7 +104,7 @@ function sanitizeGenerationConfig(rawConfig) {
 function defaultClientFactory(apiKey) {
   return new GoogleGenAI({
     apiKey,
-    httpOptions: { timeout: 9000 },
+    httpOptions: { timeout: 12000 },
   });
 }
 
@@ -243,7 +243,7 @@ export async function handleChatProxy({
             timeoutErr.status = 504;
             timeoutErr.name = 'TimeoutError';
             reject(timeoutErr);
-          }, 9500);
+          }, 12000);
         }),
       ]).finally(() => {
         if (timerId) clearTimeout(timerId);

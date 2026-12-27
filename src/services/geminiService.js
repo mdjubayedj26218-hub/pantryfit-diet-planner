@@ -15,7 +15,7 @@
  */
 
 export const GEMINI_MODEL = 'gemini-helium';
-export const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 export const GEMINI_FAST_MODEL = 'gemini-3.5-flash-lite';
 export const INTERACTIONS_REST_URL = 'https://generativelanguage.googleapis.com/v1/interactions';
 export const BACKEND_CHAT_ENDPOINT = '/api/chat';
@@ -645,12 +645,12 @@ export async function generateMealRecipe({
           responseFormat,
           generationConfig,
           primaryModel: GEMINI_FAST_MODEL,
-          secondaryModel: GEMINI_MODEL,
+          secondaryModel: GEMINI_FALLBACK_MODEL,
         })
       : await invokeGeminiInteraction({
           apiKey: explicitKey,
           primaryModel: GEMINI_FAST_MODEL,
-          secondaryModel: GEMINI_MODEL,
+          secondaryModel: GEMINI_FALLBACK_MODEL,
           input: prompt,
           responseFormat,
           generationConfig,
@@ -707,7 +707,7 @@ export async function testGeminiApiKey(
           endpoint: proxyEndpoint,
           task: 'health_check',
           primaryModel: GEMINI_FAST_MODEL,
-          secondaryModel: GEMINI_MODEL,
+          secondaryModel: GEMINI_FALLBACK_MODEL,
           input: 'Respond with JSON: {"status":"ok"}',
           responseFormat: {
             type: 'text',
@@ -721,7 +721,7 @@ export async function testGeminiApiKey(
       : await invokeGeminiInteraction({
           apiKey: cleanKey,
           primaryModel: GEMINI_FAST_MODEL,
-          secondaryModel: GEMINI_MODEL,
+          secondaryModel: GEMINI_FALLBACK_MODEL,
           input: 'Respond with JSON: {"status":"ok"}',
           responseFormat: {
             type: 'text',
@@ -1409,12 +1409,12 @@ export async function analyzeOutsideMeal({
           responseFormat,
           generationConfig,
           primaryModel: GEMINI_FAST_MODEL,
-          secondaryModel: GEMINI_MODEL,
+          secondaryModel: GEMINI_FALLBACK_MODEL,
         })
       : await invokeGeminiInteraction({
           apiKey: explicitKey,
           primaryModel: GEMINI_FAST_MODEL,
-          secondaryModel: GEMINI_MODEL,
+          secondaryModel: GEMINI_FALLBACK_MODEL,
           input: prompt,
           responseFormat,
           generationConfig,
