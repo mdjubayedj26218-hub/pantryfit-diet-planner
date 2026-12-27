@@ -273,6 +273,7 @@ describe('/api/chat backend proxy', () => {
     expect(recipeRes.via).toBe('server-proxy');
     expect(recipeRes.recipe.recipeName).toBe('Proxied Palak Paneer Bowl');
     expect(recordedRequests[0].url).toBe('/api/chat');
+    expect(recordedRequests[0].body.model).toBe('gemini-3.5-flash-lite');
     expect(recordedRequests[0].body.apiKey).toBeUndefined();
 
     const healthRes = await testGeminiApiKey('', {

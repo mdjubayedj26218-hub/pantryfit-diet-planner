@@ -91,7 +91,7 @@ export default function Header({
                 )}
               </div>
               <p className="text-xs text-stone-500">
-                Honest pantry nutrition · Gap analysis · Gemini Helium recipes
+                Honest pantry nutrition · Gap analysis · Gemini AI recipes
               </p>
             </div>
           </div>

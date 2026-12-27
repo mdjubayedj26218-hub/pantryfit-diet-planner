@@ -131,7 +131,7 @@ export default function MealCard({
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800">
               <Sparkles className="h-4 w-4 animate-pulse" />
-              <span>Crafting your personalized recipe with Gemini Helium...</span>
+              <span>Crafting your personalized recipe with Gemini AI...</span>
             </div>
             <div className="animate-pulse space-y-2.5">
               <div className="h-4 w-2/3 rounded-md bg-emerald-200/60" />

@@ -8,7 +8,8 @@
 
 import { GoogleGenAI } from '@google/genai';
 
-export const DEFAULT_CHAT_MODEL = 'gemini-helium';
+export const DEFAULT_CHAT_MODEL = 'gemini-3.5-flash-lite';
+export const FALLBACK_CHAT_MODEL = 'gemini-helium';
 export const FAST_CHAT_MODEL = 'gemini-3.5-flash-lite';
 export const ALLOWED_CHAT_MODELS = new Set([
   'gemini-helium',
@@ -103,7 +104,7 @@ function sanitizeGenerationConfig(rawConfig) {
 function defaultClientFactory(apiKey) {
   return new GoogleGenAI({
     apiKey,
-    httpOptions: { timeout: 14000 },
+    httpOptions: { timeout: 9000 },
   });
 }
 
@@ -210,9 +211,9 @@ export async function handleChatProxy({
   }
 
   const task = String(body?.task || 'chat').trim();
-  const preferFast = task === 'outside_meal' || task === 'health_check';
+  const preferFast = task === 'recipe' || task === 'outside_meal' || task === 'health_check';
   const defaultPrimary = preferFast ? FAST_CHAT_MODEL : DEFAULT_CHAT_MODEL;
-  const defaultFallback = preferFast ? DEFAULT_CHAT_MODEL : FAST_CHAT_MODEL;
+  const defaultFallback = FALLBACK_CHAT_MODEL;
 
   const primaryModel = resolveAllowedModel(body?.model, defaultPrimary);
   const fallbackModel = resolveAllowedModel(body?.fallbackModel, defaultFallback);
@@ -226,14 +227,28 @@ export async function handleChatProxy({
   try {
     const ai = clientFactory(serverKey);
 
-    const runInteraction = (model) =>
-      ai.interactions.create({
-        model,
-        input: typeof input === 'string' ? input.trim() : input,
-        store: false,
-        ...(responseFormat ? { response_format: responseFormat } : {}),
-        generation_config: generationConfig,
+    const runInteraction = (model) => {
+      let timerId;
+      return Promise.race([
+        ai.interactions.create({
+          model,
+          input: typeof input === 'string' ? input.trim() : input,
+          store: false,
+          ...(responseFormat ? { response_format: responseFormat } : {}),
+          generation_config: generationConfig,
+        }),
+        new Promise((_, reject) => {
+          timerId = setTimeout(() => {
+            const timeoutErr = new Error(`Model ${model} timed out`);
+            timeoutErr.status = 504;
+            timeoutErr.name = 'TimeoutError';
+            reject(timeoutErr);
+          }, 9500);
+        }),
+      ]).finally(() => {
+        if (timerId) clearTimeout(timerId);
       });
+    };
 
     let usedModel = primaryModel;
     let interaction;
@@ -245,9 +260,11 @@ export async function handleChatProxy({
       const status = err?.status || err?.statusCode || err?.code;
       const isTransient =
         status === 503 ||
+        status === 504 ||
         status === 'service_unavailable' ||
         msg.includes('service_unavailable') ||
         msg.includes('high demand') ||
+        msg.includes('timed out') ||
         msg.includes('timeout') ||
         err?.name === 'AbortError' ||
         err?.name === 'TimeoutError';

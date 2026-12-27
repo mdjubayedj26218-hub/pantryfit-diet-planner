@@ -454,7 +454,7 @@ export async function callBackendChatProxy({
 }) {
   const signal =
     typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(15000)
+      ? AbortSignal.timeout(24000)
       : undefined;
 
   const res = await fetch(endpoint, {
@@ -644,11 +644,13 @@ export async function generateMealRecipe({
           input: prompt,
           responseFormat,
           generationConfig,
-          primaryModel: GEMINI_MODEL,
-          secondaryModel: GEMINI_FALLBACK_MODEL,
+          primaryModel: GEMINI_FAST_MODEL,
+          secondaryModel: GEMINI_MODEL,
         })
       : await invokeGeminiInteraction({
           apiKey: explicitKey,
+          primaryModel: GEMINI_FAST_MODEL,
+          secondaryModel: GEMINI_MODEL,
           input: prompt,
           responseFormat,
           generationConfig,
