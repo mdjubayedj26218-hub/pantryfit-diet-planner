@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { handleChatProxy } from './api/chat.js';
+import { handleRuMessSync } from './api/ru-mess.js';
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -26,32 +27,12 @@ function readJsonBody(req) {
 function ruMessAndChatProxyPlugin() {
   const attachMiddleware = (server) => {
     server.middlewares.use('/api/ru-mess', async (_req, res) => {
-      try {
-        const upstream = await fetch('https://ru-print.vercel.app/', {
-          headers: { 'User-Agent': 'PantryFit-Diet-Planner/1.0' },
-          signal: AbortSignal.timeout(5000),
-        });
-        const html = await upstream.text();
-        const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-        const hasNoMsg = /No message right now/i.test(html);
-        res.setHeader('Content-Type', 'application/json');
-        res.end(
-          JSON.stringify({
-            reachable: upstream.ok,
-            status: upstream.status,
-            title: titleMatch ? titleMatch[1].trim() : 'RU Print Portal',
-            announcement: hasNoMsg ? null : 'Menu / notice updated on RU Print Portal',
-          })
-        );
-      } catch (err) {
-        res.setHeader('Content-Type', 'application/json');
-        res.end(
-          JSON.stringify({
-            reachable: false,
-            error: err?.message || 'Offline',
-          })
-        );
+      const result = await handleRuMessSync();
+      res.statusCode = result.status;
+      for (const [k, v] of Object.entries(result.headers)) {
+        res.setHeader(k, v);
       }
+      res.end(JSON.stringify(result.payload));
     });
 
     // Server-side Gemini proxy (/api/chat) — keeps GEMINI_API_KEY strictly out of browser bundles

@@ -1,10 +1,9 @@
 /**
- * RU Print Portal Weekly Mess Menu & Daily Auto-Sync Engine
+ * RU Print Portal Weekly Mess Menu & Real-Time Auto-Upgrade Engine
  * ---------------------------------------------------------------------------
  * Source: https://ru-print.vercel.app/ ("RU Print Portal")
- * Maps Monday–Sunday Breakfast, Lunch, Snacks, and Dinner items to PantryFit
- * food definitions (reusing FOOD_BY_ID staples where exact matches exist, plus
- * calibrated Indian mess dish nutrition profiles).
+ * Maps both the verified Mon–Sun RU Print baseline AND any live updates
+ * fetched via `/api/ru-mess` into PantryFit food profiles with macros/micros.
  */
 
 import { FOOD_BY_ID, isFoodAllowedForDiet } from './foodDatabase.js';
@@ -21,12 +20,18 @@ export const WEEKDAYS = [
   { key: 'sun', short: 'Sun', label: 'Sunday', jsDay: 0 },
 ];
 
+export const DEFAULT_RU_MESS_TIMINGS = {
+  breakfast: '08:00 - 09:30 AM',
+  lunch: '12:30 - 02:00 PM',
+  snack: '04:30 - 05:30 PM',
+  dinner: '07:30 - 09:00 PM',
+};
+
 /**
- * Calibrated nutrition profiles (per 100g edible/served weight) for specific
- * prepared dishes served in the RU mess menu.
+ * Calibrated nutrition profiles (per 100g edible/served weight) for prepared dishes
+ * served in the RU mess menu.
  */
 export const MESS_DISH_CATALOG = {
-  // Breakfast items
   mess_fruits: {
     ...FOOD_BY_ID.papaya,
     id: 'mess_fruits',
@@ -43,7 +48,7 @@ export const MESS_DISH_CATALOG = {
     servingG: 220,
     servingLabel: '1 glass mess milk (220ml)',
     maxDailyG: 440,
-    mealRoles: ['breakfast', 'snack'],
+    mealRoles: ['breakfast', 'snack', 'dinner'],
   },
   mess_cornflakes: {
     id: 'mess_cornflakes',
@@ -110,31 +115,44 @@ export const MESS_DISH_CATALOG = {
     maxDailyG: 180,
     per100g: { calories: 155, protein: 4.5, carbs: 25.0, fats: 4.2, fiber: 1.6, iron: 1.0, calcium: 20, b12: 0, omega3: 0.03 },
   },
+  mess_moong_dal_chilla: {
+    id: 'mess_moong_dal_chilla',
+    name: 'Moong Dal Chilla',
+    category: 'Mess Breakfast',
+    dietType: 'veg',
+    mealRoles: ['breakfast', 'snack'],
+    roleType: 'protein',
+    servingG: 130,
+    servingLabel: '2 medium chillas (130g)',
+    minServingG: 80,
+    maxDailyG: 220,
+    per100g: { calories: 175, protein: 9.2, carbs: 22.0, fats: 5.5, fiber: 3.4, iron: 2.3, calcium: 35, b12: 0, omega3: 0.04 },
+  },
   mess_bread_toast: {
     id: 'mess_bread_toast',
-    name: 'Bread / Aloo Toast',
+    name: 'Aloo Toast / Bread',
     category: 'Mess Breakfast',
     dietType: 'veg',
     mealRoles: ['breakfast'],
     roleType: 'carb',
-    servingG: 80,
-    servingLabel: '2 slices toast (80g)',
-    minServingG: 40,
-    maxDailyG: 120,
-    per100g: { calories: 245, protein: 7.5, carbs: 43.0, fats: 4.8, fiber: 3.2, iron: 2.0, calcium: 70, b12: 0, omega3: 0.03 },
+    servingG: 90,
+    servingLabel: '2 slices toast (90g)',
+    minServingG: 50,
+    maxDailyG: 140,
+    per100g: { calories: 235, protein: 6.5, carbs: 41.0, fats: 5.2, fiber: 3.0, iron: 1.8, calcium: 55, b12: 0, omega3: 0.03 },
   },
   mess_aloo_parantha: {
     id: 'mess_aloo_parantha',
-    name: 'Aloo Parantha',
+    name: 'Stuffed Mess Paratha',
     category: 'Mess Breakfast',
     dietType: 'veg',
     mealRoles: ['breakfast'],
     roleType: 'carb',
-    servingG: 110,
-    servingLabel: '1 medium parantha (110g)',
+    servingG: 120,
+    servingLabel: '1 medium paratha (120g)',
     minServingG: 80,
     maxDailyG: 200,
-    per100g: { calories: 255, protein: 5.5, carbs: 36.0, fats: 10.0, fiber: 3.5, iron: 1.8, calcium: 22, b12: 0, omega3: 0.03 },
+    per100g: { calories: 255, protein: 6.8, carbs: 35.0, fats: 10.2, fiber: 3.4, iron: 1.8, calcium: 42, b12: 0.08, omega3: 0.03 },
   },
   mess_sabudana: {
     id: 'mess_sabudana',
@@ -151,29 +169,29 @@ export const MESS_DISH_CATALOG = {
   },
   mess_poori_aloo: {
     id: 'mess_poori_aloo',
-    name: 'Poori & Aloo Bhaji',
+    name: 'Mess Poori',
     category: 'Mess Breakfast',
     dietType: 'veg',
     mealRoles: ['breakfast'],
     roleType: 'carb',
-    servingG: 140,
-    servingLabel: '2 pooris + aloo (140g)',
-    minServingG: 90,
-    maxDailyG: 180,
-    per100g: { calories: 265, protein: 4.5, carbs: 34.0, fats: 12.5, fiber: 2.2, iron: 1.2, calcium: 18, b12: 0, omega3: 0.02 },
+    servingG: 90,
+    servingLabel: '2 medium pooris (90g)',
+    minServingG: 60,
+    maxDailyG: 140,
+    per100g: { calories: 315, protein: 6.5, carbs: 42.0, fats: 13.5, fiber: 2.4, iron: 1.6, calcium: 18, b12: 0, omega3: 0.02 },
   },
   mess_pav_bhaji: {
     id: 'mess_pav_bhaji',
-    name: 'Pav & Bhaji',
+    name: 'Mess Pav',
     category: 'Mess Breakfast',
     dietType: 'veg',
     mealRoles: ['breakfast'],
     roleType: 'carb',
-    servingG: 180,
-    servingLabel: '2 pav + 1 bowl bhaji (180g)',
-    minServingG: 110,
-    maxDailyG: 240,
-    per100g: { calories: 180, protein: 4.2, carbs: 26.0, fats: 6.8, fiber: 2.8, iron: 1.4, calcium: 28, b12: 0, omega3: 0.03 },
+    servingG: 80,
+    servingLabel: '2 buttered pav (80g)',
+    minServingG: 50,
+    maxDailyG: 140,
+    per100g: { calories: 270, protein: 7.8, carbs: 49.0, fats: 4.8, fiber: 2.2, iron: 1.8, calcium: 55, b12: 0, omega3: 0.02 },
   },
   mess_coleslaw_sandwich: {
     id: 'mess_coleslaw_sandwich',
@@ -194,12 +212,12 @@ export const MESS_DISH_CATALOG = {
     category: 'Mess Breakfast',
     dietType: 'veg',
     mealRoles: ['breakfast'],
-    roleType: 'protein',
-    servingG: 170,
-    servingLabel: '1.5 kulcha + matara (170g)',
-    minServingG: 110,
-    maxDailyG: 230,
-    per100g: { calories: 215, protein: 7.5, carbs: 37.0, fats: 4.0, fiber: 4.2, iron: 2.0, calcium: 35, b12: 0, omega3: 0.03 },
+    roleType: 'carb',
+    servingG: 110,
+    servingLabel: '1.5 kulcha (110g)',
+    minServingG: 70,
+    maxDailyG: 170,
+    per100g: { calories: 255, protein: 7.5, carbs: 46.0, fats: 4.5, fiber: 2.5, iron: 1.8, calcium: 35, b12: 0, omega3: 0.02 },
   },
   mess_idli_sambar: {
     id: 'mess_idli_sambar',
@@ -224,6 +242,19 @@ export const MESS_DISH_CATALOG = {
     servingLabel: '2 chapatis (60g atta eq.)',
     maxDailyG: 180,
     mealRoles: ['lunch', 'dinner'],
+  },
+  mess_bhati: {
+    id: 'mess_bhati',
+    name: 'Rajasthani Bhati',
+    category: 'Mess Lunch',
+    dietType: 'veg',
+    mealRoles: ['lunch'],
+    roleType: 'carb',
+    servingG: 120,
+    servingLabel: '2 baked bhati (120g)',
+    minServingG: 70,
+    maxDailyG: 180,
+    per100g: { calories: 285, protein: 7.8, carbs: 44.0, fats: 8.8, fiber: 4.2, iron: 2.5, calcium: 28, b12: 0, omega3: 0.04 },
   },
   mess_bhature: {
     id: 'mess_bhature',
@@ -296,7 +327,7 @@ export const MESS_DISH_CATALOG = {
     name: 'Rasam / Sambar',
     category: 'Mess Lunch',
     dietType: 'veg',
-    mealRoles: ['lunch'],
+    mealRoles: ['lunch', 'dinner'],
     roleType: 'produce',
     servingG: 150,
     servingLabel: '1 bowl rasam/sambar (150ml)',
@@ -306,20 +337,20 @@ export const MESS_DISH_CATALOG = {
   },
   mess_soya_matar: {
     id: 'mess_soya_matar',
-    name: 'Soya Matar Curry',
+    name: 'Aloo Soya Matar',
     category: 'Mess Lunch',
     dietType: 'veg',
-    mealRoles: ['lunch'],
+    mealRoles: ['lunch', 'dinner'],
     roleType: 'protein',
     servingG: 170,
     servingLabel: '1 large katori soya matar (170g)',
     minServingG: 120,
     maxDailyG: 280,
-    per100g: { calories: 125, protein: 11.8, carbs: 11.5, fats: 3.5, fiber: 3.8, iron: 4.2, calcium: 80, b12: 0, omega3: 0.05 },
+    per100g: { calories: 125, protein: 11.2, carbs: 12.0, fats: 3.5, fiber: 3.6, iron: 4.0, calcium: 75, b12: 0, omega3: 0.05 },
   },
   mess_kadhai_paneer: {
     id: 'mess_kadhai_paneer',
-    name: 'Kadhai / Butter Paneer',
+    name: 'Paneer Curry',
     category: 'Mess Main',
     dietType: 'veg',
     mealRoles: ['lunch', 'dinner'],
@@ -328,27 +359,92 @@ export const MESS_DISH_CATALOG = {
     servingLabel: '1 katori paneer curry (150g)',
     minServingG: 100,
     maxDailyG: 240,
-    per100g: { calories: 182, protein: 9.2, carbs: 6.8, fats: 13.2, fiber: 1.2, iron: 0.7, calcium: 135, b12: 0.4, omega3: 0.06 },
+    per100g: { calories: 185, protein: 9.2, carbs: 7.2, fats: 13.5, fiber: 1.2, iron: 0.7, calcium: 135, b12: 0.4, omega3: 0.06 },
+  },
+  mess_chilli_tofu: {
+    id: 'mess_chilli_tofu',
+    name: 'Chilli Tofu',
+    category: 'Mess Main',
+    dietType: 'veg',
+    mealRoles: ['lunch', 'dinner'],
+    roleType: 'protein',
+    servingG: 140,
+    servingLabel: '1 katori chilli tofu (140g)',
+    minServingG: 90,
+    maxDailyG: 240,
+    per100g: { calories: 148, protein: 10.5, carbs: 8.2, fats: 8.2, fiber: 1.8, iron: 2.2, calcium: 180, b12: 0, omega3: 0.2 },
+  },
+  mess_matar_mushroom: {
+    id: 'mess_matar_mushroom',
+    name: 'Matar Mushroom',
+    category: 'Mess Produce',
+    dietType: 'veg',
+    mealRoles: ['lunch', 'dinner'],
+    roleType: 'produce',
+    servingG: 150,
+    servingLabel: '1 katori matar mushroom (150g)',
+    minServingG: 100,
+    maxDailyG: 240,
+    per100g: { calories: 105, protein: 4.5, carbs: 9.8, fats: 5.2, fiber: 2.8, iron: 1.4, calcium: 24, b12: 0, omega3: 0.03 },
+  },
+  mess_saag: {
+    id: 'mess_saag',
+    name: 'Mess Saag (Greens)',
+    category: 'Mess Produce',
+    dietType: 'veg',
+    mealRoles: ['lunch', 'dinner'],
+    roleType: 'produce',
+    servingG: 160,
+    servingLabel: '1 large katori saag (160g)',
+    minServingG: 100,
+    maxDailyG: 260,
+    per100g: { calories: 82, protein: 3.4, carbs: 7.5, fats: 4.2, fiber: 3.5, iron: 3.2, calcium: 115, b12: 0, omega3: 0.14 },
+  },
+  mess_palak_corn: {
+    id: 'mess_palak_corn',
+    name: 'Palak Corn',
+    category: 'Mess Produce',
+    dietType: 'veg',
+    mealRoles: ['lunch', 'dinner'],
+    roleType: 'produce',
+    servingG: 150,
+    servingLabel: '1 katori palak corn (150g)',
+    minServingG: 100,
+    maxDailyG: 250,
+    per100g: { calories: 95, protein: 3.5, carbs: 10.5, fats: 4.4, fiber: 2.8, iron: 2.4, calcium: 88, b12: 0, omega3: 0.1 },
+  },
+  mess_gatta_curry: {
+    id: 'mess_gatta_curry',
+    name: 'Gatta Curry',
+    category: 'Mess Main',
+    dietType: 'veg',
+    mealRoles: ['lunch', 'dinner'],
+    roleType: 'protein',
+    servingG: 160,
+    servingLabel: '1 katori gatta curry (160g)',
+    minServingG: 100,
+    maxDailyG: 240,
+    per100g: { calories: 145, protein: 6.2, carbs: 15.5, fats: 6.5, fiber: 2.6, iron: 1.5, calcium: 42, b12: 0.08, omega3: 0.03 },
   },
   mess_kadhi_pakoda: {
     id: 'mess_kadhi_pakoda',
-    name: 'Kadhi Pakoda',
+    name: 'Sindhi / Pakoda Kadhi',
     category: 'Mess Lunch',
     dietType: 'veg',
-    mealRoles: ['lunch'],
+    mealRoles: ['lunch', 'dinner'],
     roleType: 'protein',
     servingG: 170,
-    servingLabel: '1 katori kadhi pakoda (170g)',
+    servingLabel: '1 katori kadhi (170g)',
     minServingG: 120,
     maxDailyG: 250,
-    per100g: { calories: 118, protein: 4.2, carbs: 10.5, fats: 6.5, fiber: 1.2, iron: 0.9, calcium: 75, b12: 0.2, omega3: 0.02 },
+    per100g: { calories: 118, protein: 4.2, carbs: 10.5, fats: 6.5, fiber: 1.4, iron: 0.9, calcium: 75, b12: 0.2, omega3: 0.02 },
   },
   mess_dal_makhani: {
     id: 'mess_dal_makhani',
     name: 'Dal Makhani',
-    category: 'Mess Dinner',
+    category: 'Mess Main',
     dietType: 'veg',
-    mealRoles: ['dinner'],
+    mealRoles: ['lunch', 'dinner'],
     roleType: 'protein',
     servingG: 160,
     servingLabel: '1 katori dal makhani (160g)',
@@ -358,10 +454,10 @@ export const MESS_DISH_CATALOG = {
   },
   mess_aloo_sabzi: {
     id: 'mess_aloo_sabzi',
-    name: 'Aloo Gobhi / Methi / Jeera Sabzi',
+    name: 'Aloo / Seasonal Sabzi',
     category: 'Mess Produce',
     dietType: 'veg',
-    mealRoles: ['lunch', 'dinner'],
+    mealRoles: ['breakfast', 'lunch', 'dinner'],
     roleType: 'produce',
     servingG: 140,
     servingLabel: '1 katori sabzi (140g)',
@@ -371,16 +467,16 @@ export const MESS_DISH_CATALOG = {
   },
   mess_veg_curry: {
     id: 'mess_veg_curry',
-    name: 'Mix Veg / Seasonal Sabzi',
+    name: 'Mix Veg / Korma Sabzi',
     category: 'Mess Produce',
     dietType: 'veg',
-    mealRoles: ['lunch', 'dinner'],
+    mealRoles: ['breakfast', 'lunch', 'dinner'],
     roleType: 'produce',
     servingG: 140,
-    servingLabel: '1 katori mix veg (140g)',
+    servingLabel: '1 katori sabzi (140g)',
     minServingG: 90,
     maxDailyG: 240,
-    per100g: { calories: 92, protein: 2.6, carbs: 11.2, fats: 4.0, fiber: 3.1, iron: 1.0, calcium: 40, b12: 0, omega3: 0.04 },
+    per100g: { calories: 98, protein: 2.8, carbs: 11.5, fats: 4.5, fiber: 3.0, iron: 1.0, calcium: 42, b12: 0, omega3: 0.04 },
   },
   mess_veg_soup: {
     id: 'mess_veg_soup',
@@ -400,7 +496,7 @@ export const MESS_DISH_CATALOG = {
     name: 'Veg Biryani',
     category: 'Mess Lunch',
     dietType: 'veg',
-    mealRoles: ['lunch'],
+    mealRoles: ['lunch', 'dinner'],
     roleType: 'carb',
     servingG: 180,
     servingLabel: '1 plate veg biryani (180g)',
@@ -410,16 +506,16 @@ export const MESS_DISH_CATALOG = {
   },
   mess_manchurian_noodles: {
     id: 'mess_manchurian_noodles',
-    name: 'Veg Manchurian & Noodles',
+    name: 'Veg Manchurian / Noodles',
     category: 'Mess Dinner',
     dietType: 'veg',
-    mealRoles: ['dinner'],
+    mealRoles: ['lunch', 'dinner'],
     roleType: 'carb',
-    servingG: 160,
-    servingLabel: '1 bowl manchurian noodles (160g)',
-    minServingG: 100,
-    maxDailyG: 220,
-    per100g: { calories: 170, protein: 4.0, carbs: 24.0, fats: 6.5, fiber: 2.0, iron: 0.9, calcium: 22, b12: 0, omega3: 0.03 },
+    servingG: 150,
+    servingLabel: '1 bowl (150g)',
+    minServingG: 90,
+    maxDailyG: 210,
+    per100g: { calories: 168, protein: 3.8, carbs: 24.5, fats: 6.2, fiber: 2.0, iron: 0.9, calcium: 22, b12: 0, omega3: 0.03 },
   },
 
   // Evening Snacks
@@ -436,83 +532,96 @@ export const MESS_DISH_CATALOG = {
     maxDailyG: 220,
     per100g: { calories: 78, protein: 2.8, carbs: 11.2, fats: 2.5, fiber: 0, iron: 0.1, calcium: 105, b12: 0.35, omega3: 0.02 },
   },
-  mess_dahi_bhalla: {
-    id: 'mess_dahi_bhalla',
-    name: 'Dahi Bhalla',
-    category: 'Mess Snacks',
-    dietType: 'veg',
-    mealRoles: ['snack'],
-    roleType: 'protein',
-    servingG: 140,
-    servingLabel: '1 plate (2 pcs dahi bhalla)',
-    minServingG: 90,
-    maxDailyG: 180,
-    per100g: { calories: 145, protein: 4.8, carbs: 18.0, fats: 5.8, fiber: 1.5, iron: 0.9, calcium: 85, b12: 0.2, omega3: 0.02 },
-  },
-  mess_pyaaz_kachori: {
-    id: 'mess_pyaaz_kachori',
-    name: 'Pyaaz Kachori',
+  mess_bread_pakoda: {
+    id: 'mess_bread_pakoda',
+    name: 'Bread Pakoda',
     category: 'Mess Snacks',
     dietType: 'veg',
     mealRoles: ['snack'],
     roleType: 'carb',
-    servingG: 75,
-    servingLabel: '1 kachori (75g)',
-    minServingG: 50,
-    maxDailyG: 100,
-    per100g: { calories: 315, protein: 5.8, carbs: 36.0, fats: 16.5, fiber: 2.5, iron: 1.5, calcium: 24, b12: 0, omega3: 0.02 },
-  },
-  mess_dabeli: {
-    id: 'mess_dabeli',
-    name: 'Dabeli',
-    category: 'Mess Snacks',
-    dietType: 'veg',
-    mealRoles: ['snack'],
-    roleType: 'carb',
-    servingG: 110,
-    servingLabel: '1 dabeli (110g)',
-    minServingG: 80,
-    maxDailyG: 150,
-    per100g: { calories: 225, protein: 5.0, carbs: 34.0, fats: 7.5, fiber: 2.8, iron: 1.4, calcium: 30, b12: 0, omega3: 0.03 },
-  },
-  mess_pakoda: {
-    id: 'mess_pakoda',
-    name: 'Mixed Pakoda',
-    category: 'Mess Snacks',
-    dietType: 'veg',
-    mealRoles: ['snack'],
-    roleType: 'carb',
-    servingG: 80,
-    servingLabel: '4–5 pieces pakoda (80g)',
-    minServingG: 50,
-    maxDailyG: 110,
-    per100g: { calories: 265, protein: 6.5, carbs: 28.0, fats: 14.0, fiber: 2.5, iron: 1.6, calcium: 25, b12: 0, omega3: 0.03 },
-  },
-  mess_aloo_puff: {
-    id: 'mess_aloo_puff',
-    name: 'Aloo Puff',
-    category: 'Mess Snacks',
-    dietType: 'veg',
-    mealRoles: ['snack'],
-    roleType: 'carb',
-    servingG: 80,
-    servingLabel: '1 puff pastry (80g)',
+    servingG: 95,
+    servingLabel: '1 slice pakoda (95g)',
     minServingG: 60,
-    maxDailyG: 100,
-    per100g: { calories: 305, protein: 5.0, carbs: 34.0, fats: 16.5, fiber: 2.0, iron: 1.1, calcium: 18, b12: 0, omega3: 0.02 },
+    maxDailyG: 140,
+    per100g: { calories: 270, protein: 6.2, carbs: 32.0, fats: 13.0, fiber: 2.2, iron: 1.4, calcium: 25, b12: 0, omega3: 0.02 },
   },
-  mess_chana_chaat: {
-    id: 'mess_chana_chaat',
-    name: 'Aloo Chana Chaat',
+  mess_french_fries: {
+    id: 'mess_french_fries',
+    name: 'French Fries',
     category: 'Mess Snacks',
     dietType: 'veg',
     mealRoles: ['snack'],
-    roleType: 'protein',
-    servingG: 140,
-    servingLabel: '1 bowl chana chaat (140g)',
-    minServingG: 100,
+    roleType: 'carb',
+    servingG: 90,
+    servingLabel: '1 small serving fries (90g)',
+    minServingG: 60,
+    maxDailyG: 130,
+    per100g: { calories: 295, protein: 3.4, carbs: 39.0, fats: 14.0, fiber: 3.2, iron: 0.8, calcium: 16, b12: 0, omega3: 0.03 },
+  },
+  mess_chilli_potato: {
+    id: 'mess_chilli_potato',
+    name: 'Chilli Potato',
+    category: 'Mess Snacks',
+    dietType: 'veg',
+    mealRoles: ['snack'],
+    roleType: 'carb',
+    servingG: 120,
+    servingLabel: '1 small bowl (120g)',
+    minServingG: 80,
+    maxDailyG: 170,
+    per100g: { calories: 195, protein: 2.8, carbs: 30.0, fats: 7.2, fiber: 2.4, iron: 0.8, calcium: 18, b12: 0, omega3: 0.02 },
+  },
+  mess_paneer_puff: {
+    id: 'mess_paneer_puff',
+    name: 'Paneer Puff',
+    category: 'Mess Snacks',
+    dietType: 'veg',
+    mealRoles: ['snack'],
+    roleType: 'carb',
+    servingG: 85,
+    servingLabel: '1 paneer puff (85g)',
+    minServingG: 60,
+    maxDailyG: 120,
+    per100g: { calories: 295, protein: 7.2, carbs: 30.0, fats: 16.0, fiber: 1.8, iron: 1.0, calcium: 55, b12: 0.1, omega3: 0.02 },
+  },
+  mess_corn_chaat: {
+    id: 'mess_corn_chaat',
+    name: 'Corn Chaat',
+    category: 'Mess Snacks',
+    dietType: 'veg',
+    mealRoles: ['snack'],
+    roleType: 'produce',
+    servingG: 130,
+    servingLabel: '1 bowl sweet corn chaat (130g)',
+    minServingG: 80,
     maxDailyG: 200,
-    per100g: { calories: 135, protein: 5.5, carbs: 22.0, fats: 2.8, fiber: 4.5, iron: 2.2, calcium: 42, b12: 0, omega3: 0.03 },
+    per100g: { calories: 108, protein: 3.4, carbs: 20.5, fats: 1.8, fiber: 2.8, iron: 0.7, calcium: 14, b12: 0, omega3: 0.02 },
+  },
+  mess_burger: {
+    id: 'mess_burger',
+    name: 'Mess Veg Burger',
+    category: 'Mess Snacks',
+    dietType: 'veg',
+    mealRoles: ['snack'],
+    roleType: 'carb',
+    servingG: 140,
+    servingLabel: '1 burger (140g)',
+    minServingG: 100,
+    maxDailyG: 180,
+    per100g: { calories: 235, protein: 6.5, carbs: 31.0, fats: 9.5, fiber: 2.2, iron: 1.4, calcium: 42, b12: 0.05, omega3: 0.03 },
+  },
+  mess_veg_strudel: {
+    id: 'mess_veg_strudel',
+    name: 'Veg Strudel',
+    category: 'Mess Snacks',
+    dietType: 'veg',
+    mealRoles: ['snack'],
+    roleType: 'carb',
+    servingG: 90,
+    servingLabel: '1 warm strudel (90g)',
+    minServingG: 60,
+    maxDailyG: 130,
+    per100g: { calories: 280, protein: 5.5, carbs: 33.0, fats: 14.0, fiber: 2.2, iron: 1.2, calcium: 24, b12: 0, omega3: 0.02 },
   },
   mess_pizza: {
     id: 'mess_pizza',
@@ -526,6 +635,19 @@ export const MESS_DISH_CATALOG = {
     minServingG: 70,
     maxDailyG: 150,
     per100g: { calories: 250, protein: 9.5, carbs: 31.0, fats: 10.0, fiber: 2.0, iron: 1.4, calcium: 150, b12: 0.15, omega3: 0.03 },
+  },
+  mess_chana_chaat: {
+    id: 'mess_chana_chaat',
+    name: 'Aloo Chana Chaat',
+    category: 'Mess Snacks',
+    dietType: 'veg',
+    mealRoles: ['snack'],
+    roleType: 'protein',
+    servingG: 140,
+    servingLabel: '1 bowl chana chaat (140g)',
+    minServingG: 100,
+    maxDailyG: 200,
+    per100g: { calories: 135, protein: 5.5, carbs: 22.0, fats: 2.8, fiber: 4.5, iron: 2.2, calcium: 42, b12: 0, omega3: 0.03 },
   },
 };
 
@@ -541,403 +663,376 @@ function makeSlotFood(baseFood, slotId, customName = null) {
   };
 }
 
+function cleanDisplayDishName(rawName) {
+  return String(rawName || '')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+    .replace(/\s*\(d\)\s*/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isSideDishLabel(name) {
+  const t = cleanDisplayDishName(name).toLowerCase();
+  const EXACT_SIDES = new Set([
+    'hot milk',
+    'cold milk',
+    'milk (9:45 pm)',
+    'tea',
+    'coffee powder',
+    'cold coffee',
+    'bread',
+    'butter',
+    'jam',
+    'bread/butter/jam',
+    'green salad',
+    'lachha onion',
+    'ketchup',
+    'chutney',
+    'green chutney',
+    'mint chutney',
+    'tomato chutney',
+    'raw tomato chutney',
+    'lahsooni chutney',
+    'tomato garlic chutney',
+    'pickle',
+    'curd',
+    'sambar',
+    'rasam',
+    'chapati',
+    'rice',
+    'plain rice',
+    'steamed rice',
+    'jeera rice',
+  ]);
+  return (
+    EXACT_SIDES.has(t) ||
+    t.includes('milk') ||
+    t.includes('tea') ||
+    t.includes('coffee') ||
+    t.includes('bread') ||
+    t.includes('chapati') ||
+    t.includes('rice') ||
+    t.includes('salad') ||
+    t.includes('chutney') ||
+    t.includes('ketchup') ||
+    t.includes('rasam') ||
+    t.includes('sambar')
+  );
+}
+
+const SKIPPED_NON_FOOD_REGEX =
+  /^(tea|coffee powder|tomato ketchup|ketchup|pickle|bread\/butter\/jam|.*chutney|ice cream|jalebi|pastri|pastry|shahi tukda|gajar( ka)? halwa|moong dal halwa|gulab jamun|rasgulla|kheer|custard|churma|mango mousse)$/i;
+
+const LIVE_DISH_MATCHERS = [
+  { test: /moong dal chilla/i, base: MESS_DISH_CATALOG.mess_moong_dal_chilla },
+  { test: /chilli tofu/i, base: MESS_DISH_CATALOG.mess_chilli_tofu },
+  { test: /matar mushroom/i, base: MESS_DISH_CATALOG.mess_matar_mushroom },
+  { test: /palak corn/i, base: MESS_DISH_CATALOG.mess_palak_corn },
+  { test: /\bsaag\b|palak paneer/i, base: MESS_DISH_CATALOG.mess_saag },
+  { test: /shahi paneer|matar paneer|kadhai paneer|paneer butter/i, base: MESS_DISH_CATALOG.mess_kadhai_paneer },
+  { test: /soya/i, base: MESS_DISH_CATALOG.mess_soya_matar },
+  { test: /gatta/i, base: MESS_DISH_CATALOG.mess_gatta_curry },
+  { test: /kadhi/i, base: MESS_DISH_CATALOG.mess_kadhi_pakoda },
+  { test: /dal makhani/i, base: MESS_DISH_CATALOG.mess_dal_makhani },
+  { test: /rajma/i, base: FOOD_BY_ID.rajma },
+  { test: /red malka|masoor/i, base: FOOD_BY_ID.masoor_dal },
+  { test: /green moong|yellow moong|moong dal/i, base: FOOD_BY_ID.moong_dal },
+  { test: /pindi chole|chole|choley/i, base: FOOD_BY_ID.chickpeas },
+  { test: /black chana|chana dal|kala chana/i, base: FOOD_BY_ID.kala_chana },
+  { test: /\bdal\b/i, base: FOOD_BY_ID.toor_dal },
+  { test: /\bmilk\b/i, base: MESS_DISH_CATALOG.mess_milk, customLabel: (clean) => (clean.toLowerCase().includes('9:45') ? 'Night Milk (9:45 PM)' : 'Mess Hot / Cold Milk') },
+  { test: /cold coffee/i, base: MESS_DISH_CATALOG.mess_cold_coffee },
+  { test: /lassi/i, base: MESS_DISH_CATALOG.mess_sweet_lassi },
+  { test: /raita/i, base: MESS_DISH_CATALOG.mess_boondi_raita },
+  { test: /curd/i, base: MESS_DISH_CATALOG.mess_curd },
+  { test: /fruit/i, base: MESS_DISH_CATALOG.mess_fruits },
+  { test: /\boats\b/i, base: FOOD_BY_ID.oats },
+  { test: /dalia|daliya/i, base: FOOD_BY_ID.daliya },
+  { test: /poha/i, base: FOOD_BY_ID.poha },
+  { test: /cornflakes/i, base: MESS_DISH_CATALOG.mess_cornflakes },
+  { test: /muesli/i, base: MESS_DISH_CATALOG.mess_muesli },
+  { test: /chocos/i, base: MESS_DISH_CATALOG.mess_chocos },
+  { test: /upma/i, base: MESS_DISH_CATALOG.mess_upma },
+  { test: /macaroni/i, base: MESS_DISH_CATALOG.mess_macaroni },
+  { test: /sabudana|sabu dana/i, base: MESS_DISH_CATALOG.mess_sabudana },
+  { test: /aloo toast|bread toast/i, base: MESS_DISH_CATALOG.mess_bread_toast },
+  { test: /paratha|parantha/i, base: MESS_DISH_CATALOG.mess_aloo_parantha },
+  { test: /poori/i, base: MESS_DISH_CATALOG.mess_poori_aloo },
+  { test: /\bpav\b/i, base: MESS_DISH_CATALOG.mess_pav_bhaji },
+  { test: /kulcha/i, base: MESS_DISH_CATALOG.mess_kulcha_matara },
+  { test: /\bidli\b/i, base: MESS_DISH_CATALOG.mess_idli_sambar },
+  { test: /sandwich/i, base: MESS_DISH_CATALOG.mess_coleslaw_sandwich },
+  { test: /bhature/i, base: MESS_DISH_CATALOG.mess_bhature },
+  { test: /bhati/i, base: MESS_DISH_CATALOG.mess_bhati },
+  { test: /biryani/i, base: MESS_DISH_CATALOG.mess_veg_biryani },
+  { test: /chapati|roti/i, base: MESS_DISH_CATALOG.mess_chapati },
+  { test: /rice/i, base: MESS_DISH_CATALOG.mess_rice },
+  { test: /rasam|sambar/i, base: MESS_DISH_CATALOG.mess_rasam_sambar },
+  { test: /salad|lachha onion/i, base: MESS_DISH_CATALOG.mess_salad },
+  { test: /soup/i, base: MESS_DISH_CATALOG.mess_veg_soup },
+  { test: /manchurian|noodles|chowmein/i, base: MESS_DISH_CATALOG.mess_manchurian_noodles },
+  { test: /bread pakoda/i, base: MESS_DISH_CATALOG.mess_bread_pakoda },
+  { test: /french fries|fries/i, base: MESS_DISH_CATALOG.mess_french_fries },
+  { test: /chilli potato/i, base: MESS_DISH_CATALOG.mess_chilli_potato },
+  { test: /paneer puff/i, base: MESS_DISH_CATALOG.mess_paneer_puff },
+  { test: /corn chaat/i, base: MESS_DISH_CATALOG.mess_corn_chaat },
+  { test: /chana chaat/i, base: MESS_DISH_CATALOG.mess_chana_chaat },
+  { test: /burger/i, base: MESS_DISH_CATALOG.mess_burger },
+  { test: /strudel/i, base: MESS_DISH_CATALOG.mess_veg_strudel },
+  { test: /pizza/i, base: MESS_DISH_CATALOG.mess_pizza },
+  { test: /matar\b/i, base: FOOD_BY_ID.chickpeas },
+  { test: /aloo|bhaji/i, base: MESS_DISH_CATALOG.mess_aloo_sabzi },
+  { test: /korma|salan|sabzi|ghiya|lauki|bhindi|gobhi|gobi|baigan|veg/i, base: MESS_DISH_CATALOG.mess_veg_curry },
+];
+
+function inferUnknownMessDish(cleanName, slotId) {
+  const lower = cleanName.toLowerCase();
+  const slug = lower.replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'dish';
+
+  const isNonVeg = /\b(chicken|mutton|fish|prawn|keema|meat)\b/.test(lower);
+  const isEgg = /\b(egg|omelette|anda|bhurji)\b/.test(lower);
+  const dietType = isNonVeg ? 'nonveg' : isEgg ? 'egg' : 'veg';
+
+  const isProtein =
+    isNonVeg ||
+    isEgg ||
+    /\b(paneer|tofu|soya|chaap|dal|rajma|chana|chole|kadhi|chilla|sprout|besan|moong)\b/.test(lower);
+  const isDairy = /\b(milk|curd|dahi|raita|lassi|shake|yogurt|coffee)\b/.test(lower);
+  const isProduce = /\b(palak|saag|spinach|gobi|gobhi|bhindi|lauki|salad|soup|mushroom|vegetable|sabzi|mix veg|broccoli)\b/.test(
+    lower
+  );
+
+  const roleType = isProtein ? 'protein' : isDairy ? 'dairy' : isProduce ? 'produce' : 'carb';
+  const per100g = isNonVeg
+    ? { calories: 185, protein: 15.0, carbs: 8.0, fats: 9.8, fiber: 1.0, iron: 1.4, calcium: 24, b12: 0.45, omega3: 0.05 }
+    : isEgg
+      ? { calories: 162, protein: 11.2, carbs: 6.0, fats: 10.2, fiber: 0.8, iron: 1.6, calcium: 48, b12: 0.75, omega3: 0.07 }
+      : isProtein
+        ? { calories: 145, protein: 9.0, carbs: 14.0, fats: 5.5, fiber: 3.0, iron: 2.0, calcium: 65, b12: 0.1, omega3: 0.04 }
+        : isDairy
+          ? { calories: 75, protein: 3.2, carbs: 8.0, fats: 3.0, fiber: 0, iron: 0.1, calcium: 110, b12: 0.35, omega3: 0.02 }
+          : isProduce
+            ? { calories: 85, protein: 2.6, carbs: 10.5, fats: 3.5, fiber: 2.8, iron: 1.3, calcium: 45, b12: 0, omega3: 0.04 }
+            : { calories: 195, protein: 4.8, carbs: 32.0, fats: 5.2, fiber: 2.2, iron: 1.2, calcium: 25, b12: 0, omega3: 0.02 };
+
+  return {
+    id: `mess_live_${slug}__${slotId}`,
+    baseId: `mess_live_${slug}`,
+    name: cleanName,
+    category: 'Live Mess Dish',
+    dietType,
+    mealRoles: [slotId],
+    messSlot: slotId,
+    isMessItem: true,
+    isLiveParsed: true,
+    roleType,
+    servingG: 140,
+    servingLabel: `1 mess serving (140g)`,
+    minServingG: 90,
+    maxDailyG: 240,
+    per100g,
+  };
+}
+
 /**
- * Verified RU Print Portal Weekly Menu (Monday–Sunday)
- * Exact dish labels + mapped nutritional items for each meal slot.
+ * Converts a single live RU Print dish string into a PantryFit Mess slot food object,
+ * returning null for zero-calorie condiments / pure desserts.
  */
-export const RU_WEEKLY_MESS_MENU = {
-  mon: {
-    dayLabel: 'Monday',
-    timings: {
-      breakfast: '07:30 - 09:30 AM',
-      lunch: '12:00 - 02:30 PM',
-      snack: '04:30 - 06:30 PM',
-      dinner: '07:30 - 09:30 PM',
-    },
-    slots: {
-      breakfast: {
-        starred: ['Fruits', 'Aloo Toast', 'Cornflakes', 'Poha'],
-        sides: ['Green Chutney', 'Hot/Cold Milk', 'Tea / Coffee', 'Bread/Butter/Jam'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.poha, 'breakfast', 'Mess Poha'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_milk, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_fruits, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_cornflakes, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_bread_toast, 'breakfast', 'Aloo Toast / Bread'),
-        ],
-      },
-      lunch: {
-        starred: ['Plain Curd', 'Aloo Gobi Masala', 'Arhar Dal', 'Shahi Tukda'],
-        sides: ['Green Salad', 'Rasam', 'Jeera Rice', 'Chapati'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.toor_dal, 'lunch', 'Arhar Dal'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rice, 'lunch', 'Jeera Rice'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_curd, 'lunch', 'Plain Curd'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_aloo_sabzi, 'lunch', 'Aloo Gobi Masala'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rasam_sambar, 'lunch', 'Rasam'),
-        ],
-      },
-      snack: {
-        starred: ['Dahi Bhalla'],
-        sides: ['Chutney', 'Hot Milk', 'Tea'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_dahi_bhalla, 'snack'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_milk, 'snack', 'Hot Milk'),
-        ],
-      },
-      dinner: {
-        starred: ['Achari Aloo', 'Dal Makhani', 'Soup'],
-        sides: ['Green Salad', 'Rice', 'Chapati'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_dal_makhani, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rice, 'dinner', 'Steamed Rice'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_aloo_sabzi, 'dinner', 'Achari Aloo'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_veg_soup, 'dinner', 'Soup'),
-        ],
-      },
-    },
-  },
+export function resolveLiveMessDishToFood(rawName, slotId) {
+  const cleanName = cleanDisplayDishName(rawName);
+  if (!cleanName || SKIPPED_NON_FOOD_REGEX.test(cleanName)) {
+    return null;
+  }
 
-  tue: {
-    dayLabel: 'Tuesday',
-    timings: {
-      breakfast: '07:30 - 09:30 AM',
-      lunch: '12:00 - 02:30 PM',
-      snack: '04:30 - 06:30 PM',
-      dinner: '07:30 - 09:30 PM',
-    },
-    slots: {
-      breakfast: {
-        starred: ['Fruits', 'Dalia', 'Muesli', 'Aloo Parantha'],
-        sides: ['Mint Chutney', 'Curd', 'Hot/Cold Milk', 'Tea / Coffee', 'Bread/Butter/Jam'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.daliya, 'breakfast', 'Mess Dalia'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_curd, 'breakfast', 'Breakfast Curd'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_milk, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_fruits, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_muesli, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_aloo_parantha, 'breakfast'),
-        ],
-      },
-      lunch: {
-        starred: ['Plain Curd', 'Soya Matar', 'Mix Yellow Dal'],
-        sides: ['Green Salad', 'Sambar', 'Rice', 'Chapati'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_soya_matar, 'lunch'),
-          makeSlotFood(FOOD_BY_ID.moong_dal, 'lunch', 'Mix Yellow Dal'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rice, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_curd, 'lunch', 'Plain Curd'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rasam_sambar, 'lunch', 'Sambar'),
-        ],
-      },
-      snack: {
-        starred: ['Pyaaz Kachori'],
-        sides: ['Tomato Ketchup', 'Hot Milk', 'Tea / Coffee'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_milk, 'snack', 'Hot Milk'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_pyaaz_kachori, 'snack'),
-        ],
-      },
-      dinner: {
-        starred: ['Aloo Gobhi', 'Black Chana', 'Soup', 'Seviya Kheer'],
-        sides: ['Green Salad', 'Rice', 'Chapati'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.kala_chana, 'dinner', 'Black Chana'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rice, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_aloo_sabzi, 'dinner', 'Aloo Gobhi'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_veg_soup, 'dinner', 'Soup'),
-        ],
-      },
-    },
-  },
+  for (const matcher of LIVE_DISH_MATCHERS) {
+    if (matcher.test.test(cleanName)) {
+      const displayName = matcher.customLabel ? matcher.customLabel(cleanName) : cleanName;
+      return makeSlotFood(matcher.base, slotId, displayName);
+    }
+  }
 
-  wed: {
-    dayLabel: 'Wednesday',
-    timings: {
-      breakfast: '07:30 - 09:30 AM',
-      lunch: '12:00 - 02:30 PM',
-      snack: '04:30 - 06:30 PM',
-      dinner: '07:30 - 09:30 PM',
-    },
-    slots: {
-      breakfast: {
-        starred: ['Fruits', 'Sabu Dana Khichdi', 'Chocos', 'Poori', 'Aloo Bhaji'],
-        sides: ['Hot/Cold Milk', 'Tea / Coffee', 'Bread/Butter/Jam'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_milk, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_fruits, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_sabudana, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chocos, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_poori_aloo, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_bread_toast, 'breakfast', 'Bread Toast'),
-        ],
-      },
-      lunch: {
-        starred: ['Plain Curd', 'Kadhai Paneer', 'Red Malka', 'Gajar Ka Halwa'],
-        sides: ['Green Salad', 'Rasam', 'Jeera Rice', 'Chapati'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_kadhai_paneer, 'lunch', 'Kadhai Paneer'),
-          makeSlotFood(FOOD_BY_ID.masoor_dal, 'lunch', 'Red Malka Dal'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rice, 'lunch', 'Jeera Rice'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_curd, 'lunch', 'Plain Curd'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rasam_sambar, 'lunch', 'Rasam'),
-        ],
-      },
-      snack: {
-        starred: ['Dabeli'],
-        sides: ['Tomato Ketchup', 'Cold Coffee', 'Tea'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_cold_coffee, 'snack'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_dabeli, 'snack'),
-        ],
-      },
-      dinner: {
-        starred: ['Ghiya Masala', 'Pindi Chole', 'Soup'],
-        sides: ['Green Salad', 'Rice', 'Chapati'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.chickpeas, 'dinner', 'Pindi Chole'),
-          makeSlotFood(FOOD_BY_ID.lauki, 'dinner', 'Ghiya Masala (Lauki)'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rice, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_veg_soup, 'dinner', 'Soup'),
-        ],
-      },
-    },
-  },
+  return inferUnknownMessDish(cleanName, slotId);
+}
 
-  thu: {
-    dayLabel: 'Thursday',
-    timings: {
-      breakfast: '07:30 - 09:30 AM',
-      lunch: '12:00 - 02:30 PM',
-      snack: '04:30 - 06:30 PM',
-      dinner: '07:30 - 09:30 PM',
-    },
-    slots: {
-      breakfast: {
-        starred: ['Fruits', 'Dalia', 'Chocos', 'Pav', 'Bhaji'],
-        sides: ['Hot/Cold Milk', 'Tea / Coffee', 'Bread/Butter/Jam'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.daliya, 'breakfast', 'Mess Dalia'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_milk, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_fruits, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chocos, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_pav_bhaji, 'breakfast'),
-        ],
-      },
-      lunch: {
-        starred: ['Plain Curd', 'Aloo Jeera', 'Kadhi Pakoda'],
-        sides: ['Green Salad', 'Rasam', 'Plain Rice', 'Chapati'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_kadhi_pakoda, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rice, 'lunch', 'Plain Rice'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_curd, 'lunch', 'Plain Curd'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_aloo_sabzi, 'lunch', 'Aloo Jeera'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rasam_sambar, 'lunch', 'Rasam'),
-        ],
-      },
-      snack: {
-        starred: ['Mixed Pakoda'],
-        sides: ['Tomato Ketchup', 'Hot Milk', 'Tea / Coffee'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_milk, 'snack', 'Hot Milk'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_pakoda, 'snack'),
-        ],
-      },
-      dinner: {
-        starred: ['Diwani Handi', 'Dal Tadka', 'Soup', 'Mango Mousse'],
-        sides: ['Green Salad', 'Jeera Rice', 'Chapati'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.toor_dal, 'dinner', 'Dal Tadka'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_veg_curry, 'dinner', 'Diwani Handi'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rice, 'dinner', 'Jeera Rice'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_veg_soup, 'dinner', 'Soup'),
-        ],
-      },
-    },
-  },
+/**
+ * Builds the structured 7-day PantryFit weekly menu object from a raw
+ * `{ weeklyMenu: { mon: { dayLabel, breakfast, lunch, snack, dinner }, ... }, timings }`
+ * payload scraped from RU Print Portal.
+ */
+export function buildWeeklyMessMenuFromLivePayload(livePayload) {
+  const rawDays = livePayload?.weeklyMenu;
+  if (!rawDays || typeof rawDays !== 'object') return null;
 
-  fri: {
-    dayLabel: 'Friday',
-    timings: {
-      breakfast: '07:30 - 09:30 AM',
-      lunch: '12:00 - 02:30 PM',
-      snack: '04:30 - 06:30 PM',
-      dinner: '07:30 - 09:30 PM',
-    },
-    slots: {
-      breakfast: {
-        starred: ['Fruits', 'Coleslaw Sandwich', 'Muesli', 'Kulcha', 'Matara'],
-        sides: ['Hot/Cold Milk', 'Tea / Coffee', 'Bread/Butter/Jam'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_kulcha_matara, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_milk, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_fruits, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_muesli, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_coleslaw_sandwich, 'breakfast'),
-        ],
-      },
-      lunch: {
-        starred: ['Plain Curd', 'Rajma Masala', 'Mix Veg', 'Fruit Custard'],
-        sides: ['Green Salad', 'Rasam', 'Steamed Rice', 'Chapati'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.rajma, 'lunch', 'Rajma Masala'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_veg_curry, 'lunch', 'Mix Veg'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rice, 'lunch', 'Steamed Rice'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_curd, 'lunch', 'Plain Curd'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rasam_sambar, 'lunch', 'Rasam'),
-        ],
-      },
-      snack: {
-        starred: ['Aloo Puff'],
-        sides: ['Tomato Ketchup', 'Cold Coffee', 'Tea'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_cold_coffee, 'snack'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_aloo_puff, 'snack'),
-        ],
-      },
-      dinner: {
-        starred: ['Manchurian Gravy', 'Green Moong Dal', 'Soup', 'Noodles'],
-        sides: ['Green Salad', 'Chapati'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.moong_dal, 'dinner', 'Green Moong Dal'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_manchurian_noodles, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_veg_soup, 'dinner', 'Soup'),
-        ],
-      },
-    },
-  },
+  const liveTimings = {
+    ...DEFAULT_RU_MESS_TIMINGS,
+    ...(livePayload?.timings || {}),
+  };
 
-  sat: {
-    dayLabel: 'Saturday',
-    timings: {
-      breakfast: '07:30 - 09:30 AM',
-      lunch: '12:00 - 02:30 PM',
-      snack: '04:30 - 06:30 PM',
-      dinner: '07:30 - 09:30 PM',
-    },
-    slots: {
-      breakfast: {
-        starred: ['Fruits', 'Oats', 'Cornflakes', 'Idli'],
-        sides: ['Sambar', 'Hot/Cold Milk', 'Tea / Coffee', 'Bread/Butter/Jam'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.oats, 'breakfast', 'Mess Oats'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_idli_sambar, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_milk, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_fruits, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_cornflakes, 'breakfast'),
-        ],
-      },
-      lunch: {
-        starred: ['Boondi Raita', 'Lachha Onion', 'Mirch Ka Salan', 'Dhaba Dal', 'Veg Biryani'],
-        sides: ['Tomato Garlic Chutney', 'Chapati'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.toor_dal, 'lunch', 'Dhaba Dal'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_veg_biryani, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_boondi_raita, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'lunch', 'Lachha Onion / Salad'),
-        ],
-      },
-      snack: {
-        starred: ['Aloo Chana Chaat'],
-        sides: ['Tomato Ketchup', 'Hot Milk', 'Tea / Coffee'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_chana_chaat, 'snack'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_milk, 'snack', 'Hot Milk'),
-        ],
-      },
-      dinner: {
-        starred: ['Paneer Butter Masala', 'Red Malka', 'Soup', 'Butter Scotch Ice Cream'],
-        sides: ['Green Salad', 'Rice', 'Chapati'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_kadhai_paneer, 'dinner', 'Paneer Butter Masala'),
-          makeSlotFood(FOOD_BY_ID.masoor_dal, 'dinner', 'Red Malka Dal'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rice, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_veg_soup, 'dinner', 'Soup'),
-        ],
-      },
-    },
-  },
+  const built = {};
+  for (const { key, label } of WEEKDAYS) {
+    const rawDay = rawDays[key];
+    if (!rawDay) return null;
 
-  sun: {
-    dayLabel: 'Sunday',
-    timings: {
-      breakfast: '07:30 - 09:30 AM',
-      lunch: '12:00 - 02:30 PM',
-      snack: '04:30 - 06:30 PM',
-      dinner: '07:30 - 09:30 PM',
+    const slots = {};
+    for (const slotId of ['breakfast', 'lunch', 'snack', 'dinner']) {
+      const rawItems = Array.isArray(rawDay[slotId]) ? rawDay[slotId] : [];
+      const starred = [];
+      const sides = [];
+      const seenFoodIds = new Set();
+      const foods = [];
+
+      for (const rawItem of rawItems) {
+        const displayClean = cleanDisplayDishName(rawItem);
+        if (!displayClean) continue;
+        if (isSideDishLabel(displayClean)) {
+          sides.push(displayClean);
+        } else {
+          starred.push(displayClean);
+        }
+
+        const resolvedFood = resolveLiveMessDishToFood(rawItem, slotId);
+        if (resolvedFood && !seenFoodIds.has(resolvedFood.id)) {
+          seenFoodIds.add(resolvedFood.id);
+          foods.push(resolvedFood);
+        }
+      }
+
+      slots[slotId] = { starred, sides, foods };
+    }
+
+    built[key] = {
+      dayLabel: rawDay.dayLabel || label,
+      timings: liveTimings,
+      slots,
+    };
+  }
+
+  return built;
+}
+
+/**
+ * Latest verified RU Print Portal snapshot (Wednesday Dec 30, 2026 baseline)
+ * used before `/api/ru-mess` live check completes or when offline.
+ */
+export const DEFAULT_RU_RAW_PAYLOAD = {
+  timings: DEFAULT_RU_MESS_TIMINGS,
+  weeklyMenu: {
+    mon: {
+      dayLabel: 'Monday',
+      breakfast: ['Fruits', 'Aloo Toast', 'Cornflakes', 'Pav', 'Bhaji', 'Hot Milk (D)', 'Cold Milk (D)', 'Tea (D)', 'Coffee Powder', 'Bread/Butter/Jam'],
+      lunch: ['Plain Curd', 'Green Salad', 'Aloo Gobhi Adraki', 'Navratan Dal', 'Rasam', 'Jeera Rice', 'Chapati', 'Gajar Halwa'],
+      snack: ['Bread Pakoda', 'Chutney', 'Hot Milk (D)', 'Tea (D)'],
+      dinner: ['Green Salad', 'Matar Mushroom', 'Rajma', 'Soup', 'Rice', 'Chapati'],
     },
-    slots: {
-      breakfast: {
-        starred: ['Fruits', 'Macaroni', 'Cornflakes', 'Sooji Upma'],
-        sides: ['Tomato Garlic Chutney', 'Hot/Cold Milk', 'Tea / Coffee', 'Bread/Butter/Jam'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_upma, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_milk, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_fruits, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_cornflakes, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_macaroni, 'breakfast'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_bread_toast, 'breakfast', 'Bread / Toast'),
-        ],
-      },
-      lunch: {
-        starred: ['Sweet Lassi', 'Chatpati Aloo', 'Choley', 'Bhature'],
-        sides: ['Green Salad', 'Rasam', 'Steamed Rice', 'Rice Kheer'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.chickpeas, 'lunch', 'Mess Choley'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_bhature, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rice, 'lunch', 'Steamed Rice'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_sweet_lassi, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_aloo_sabzi, 'lunch', 'Chatpati Aloo'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'lunch'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rasam_sambar, 'lunch', 'Rasam'),
-        ],
-      },
-      snack: {
-        starred: ['Pizza'],
-        sides: ['Tomato Ketchup', 'Cold Coffee', 'Tea'],
-        foods: [
-          makeSlotFood(MESS_DISH_CATALOG.mess_pizza, 'snack'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_cold_coffee, 'snack'),
-        ],
-      },
-      dinner: {
-        starred: ['Aloo Methi', 'Mix Dal', 'Soup'],
-        sides: ['Green Salad', 'Steamed Rice', 'Chapati'],
-        foods: [
-          makeSlotFood(FOOD_BY_ID.toor_dal, 'dinner', 'Mix Dal'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_chapati, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_rice, 'dinner', 'Steamed Rice'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_aloo_sabzi, 'dinner', 'Aloo Methi'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_salad, 'dinner'),
-          makeSlotFood(MESS_DISH_CATALOG.mess_veg_soup, 'dinner', 'Soup'),
-        ],
-      },
+    tue: {
+      dayLabel: 'Tuesday',
+      breakfast: ['Fruits', 'Dalia', 'Muesli', 'Aloo Pyaz Paneer Paratha', 'Mint Chutney', 'Hot Milk (D)', 'Cold Milk (D)', 'Tea (D)', 'Coffee Powder', 'Bread/Butter/Jam'],
+      lunch: ['Plain Curd', 'Green Salad', 'Aloo Soya Matar', 'Dal Makhani', 'Sambar', 'Rice', 'Chapati'],
+      snack: ['French Fries', 'Tomato Ketchup', 'Hot Milk (D)', 'Tea (D)', 'Coffee Powder'],
+      dinner: ['Green Salad', 'Aloo Baigan', 'Black Chana', 'Soup', 'Rice', 'Chapati', 'Shahi Tukda'],
+    },
+    wed: {
+      dayLabel: 'Wednesday',
+      breakfast: ['Fruits', 'Sabu Dana Khichdi', 'Chocos', 'Kulcha', 'Matar', 'Hot Milk (D)', 'Cold Milk (D)', 'Tea (D)', 'Coffee Powder', 'Bread/Butter/Jam'],
+      lunch: ['Plain Curd', 'Green Salad', 'Shahi Paneer', 'Red Malka', 'Rasam', 'Jeera Rice', 'Chapati', 'Jalebi'],
+      snack: ['Chilli Potato', 'Tomato Ketchup', 'Cold Coffee', 'Tea (D)'],
+      dinner: ['🥛 Milk (9:45 PM)', 'Green Salad', 'Saag', 'Pindi Chole', 'Rice', 'Chapati'],
+    },
+    thu: {
+      dayLabel: 'Thursday',
+      breakfast: ['Fruits', 'Dalia', 'Chocos', 'Poori', 'Bhaji', 'Hot Milk (D)', 'Cold Milk (D)', 'Tea (D)', 'Coffee Powder', 'Bread/Butter/Jam'],
+      lunch: ['Plain Curd', 'Green Salad', 'Aloo Jeera', 'Sindhi Kadhi', 'Rasam', 'Plain Rice', 'Chapati'],
+      snack: ['Paneer Puff', 'Tomato Ketchup', 'Hot Milk (D)', 'Tea (D)', 'Coffee Powder'],
+      dinner: ['Green Salad', 'Veg Manchurian', 'Dhaba Dal', 'Soup', 'Noodles', 'Chapati', 'Pastri'],
+    },
+    fri: {
+      dayLabel: 'Friday',
+      breakfast: ['Fruits', 'Coleslaw Sandwich', 'Muesli', 'Poha', 'Tomato Chutney', 'Hot Milk (D)', 'Cold Milk (D)', 'Tea (D)', 'Coffee Powder', 'Bread/Butter/Jam'],
+      lunch: ['Plain Curd', 'Green Salad', 'Gatta Curry', 'Rajasthani Dal', 'Lahsooni Chutney', 'Steamed Rice', 'Bhati', 'Churma'],
+      snack: ['Corn Chaat', 'Tomato Ketchup', 'Cold Coffee', 'Tea (D)'],
+      dinner: ['🥛 Milk (9:45 PM)', 'Green Salad', 'Chilli Tofu', 'Mix Dal', 'Jeera Rice', 'Chapati'],
+    },
+    sat: {
+      dayLabel: 'Saturday',
+      breakfast: ['Fruits', 'Oats', 'Cornflakes', 'Methi Paratha', 'Raw Tomato Chutney', 'Hot Milk (D)', 'Cold Milk (D)', 'Tea (D)', 'Coffee Powder', 'Bread/Butter/Jam'],
+      lunch: ['Boondi Raita', 'Lachha Onion', 'Mirch Ka Salan', 'Tomato Garlic Chutney', 'Rasam', 'Veg Biryani', 'Chapati'],
+      snack: ['Burger', 'Tomato Ketchup', 'Hot Milk (D)', 'Tea (D)', 'Coffee Powder'],
+      dinner: ['Green Salad', 'Matar Paneer', 'Red Malka', 'Soup', 'Rice', 'Chapati', 'Moong Dal Halwa'],
+    },
+    sun: {
+      dayLabel: 'Sunday',
+      breakfast: ['Fruits', 'Macaroni', 'Cornflakes', 'Moong Dal Chilla', 'Chutney', 'Hot Milk (D)', 'Cold Milk (D)', 'Tea (D)', 'Coffee Powder', 'Bread/Butter/Jam'],
+      lunch: ['Sweet Lassi', 'Green Salad', 'Palak Corn', 'Bhandara Aloo', 'Rasam', 'Steamed Rice', 'Bhature', 'Ice Cream'],
+      snack: ['Veg Strudel', 'Tomato Ketchup', 'Cold Coffee', 'Tea (D)'],
+      dinner: ['Green Salad', 'Veg Korma', 'Chana Dal', 'Soup', 'Steamed Rice', 'Chapati'],
     },
   },
 };
+
+export const RU_WEEKLY_MESS_MENU = buildWeeklyMessMenuFromLivePayload(DEFAULT_RU_RAW_PAYLOAD);
+
+/**
+ * Summarizes dish/timing differences between the previously active weekly menu
+ * and a newly synced RU Print Portal menu so the UI highlights exact updates.
+ */
+export function summarizeMessMenuDiff(prevMenu, nextMenu) {
+  if (!prevMenu || !nextMenu) {
+    return { changed: Boolean(nextMenu), changedSlots: [], summaryText: '' };
+  }
+
+  const slotLabel = {
+    breakfast: 'Breakfast',
+    lunch: 'Lunch',
+    snack: 'Snacks',
+    dinner: 'Dinner',
+  };
+  const changedSlots = [];
+  const highlights = [];
+
+  for (const { key, short } of WEEKDAYS) {
+    const pDay = prevMenu[key];
+    const nDay = nextMenu[key];
+    if (!pDay || !nDay) continue;
+
+    for (const slotId of ['breakfast', 'lunch', 'snack', 'dinner']) {
+      const pNames = (pDay.slots?.[slotId]?.foods || []).map((f) => f.name);
+      const nNames = (nDay.slots?.[slotId]?.foods || []).map((f) => f.name);
+      const added = nNames.filter((name) => !pNames.includes(name));
+      const removed = pNames.filter((name) => !nNames.includes(name));
+
+      if (added.length > 0 || removed.length > 0) {
+        changedSlots.push(`${key}:${slotId}`);
+        if (highlights.length < 4) {
+          const addedPart = added.length ? `added ${added.slice(0, 2).join(', ')}` : '';
+          const removedPart = removed.length ? `removed ${removed.slice(0, 2).join(', ')}` : '';
+          highlights.push(
+            `${short} ${slotLabel[slotId]} (${[addedPart, removedPart].filter(Boolean).join('; ')})`
+          );
+        }
+      }
+    }
+  }
+
+  const prevTimings = prevMenu.mon?.timings || {};
+  const nextTimings = nextMenu.mon?.timings || {};
+  const timingsChanged = JSON.stringify(prevTimings) !== JSON.stringify(nextTimings);
+
+  const changed = changedSlots.length > 0 || timingsChanged;
+  let summaryText = '';
+  if (highlights.length > 0) {
+    summaryText = `Auto-updated from RU Print Portal: ${highlights.join(' · ')}${
+      changedSlots.length > 4 ? ` (+${changedSlots.length - 4} more slots)` : ''
+    }`;
+  } else if (timingsChanged) {
+    summaryText = 'Auto-updated mess timings from RU Print Portal.';
+  }
+
+  return {
+    changed,
+    changedSlots,
+    summaryText,
+  };
+}
 
 export function getDayKeyForDate(date = new Date()) {
   const jsDay = date.getDay();
@@ -956,10 +1051,12 @@ export function getMessMenuForDay(
   dayKey,
   excludedMessIds = [],
   dietMode = 'veg',
-  includeEggs = false
+  includeEggs = false,
+  liveWeeklyMenu = null
 ) {
-  const safeKey = RU_WEEKLY_MESS_MENU[dayKey] ? dayKey : getDayKeyForDate();
-  const dayData = RU_WEEKLY_MESS_MENU[safeKey];
+  const sourceMenu = liveWeeklyMenu && liveWeeklyMenu.mon ? liveWeeklyMenu : RU_WEEKLY_MESS_MENU;
+  const safeKey = sourceMenu[dayKey] ? dayKey : getDayKeyForDate();
+  const dayData = sourceMenu[safeKey];
   const excludedSet = new Set(excludedMessIds || []);
 
   const enrichedSlots = {};
@@ -993,33 +1090,50 @@ export function getMessMenuForDay(
 }
 
 /**
- * Checks whether the live RU Print Portal site is reachable (via local Vite proxy
- * `/api/ru-mess` when running locally) and surfaces any live announcement notice.
+ * Fetches the live RU Print Portal weekly menu, timings, and `versionHash`
+ * cleanly via `/api/ru-mess` (`cache: 'no-store'`).
  */
 export async function checkLiveRuMessUpdate() {
   if (typeof fetch === 'undefined') {
-    return { ok: false, source: 'bundled', message: 'Offline environment — using verified RU Mess schedule.' };
+    return { ok: false, source: 'bundled', message: 'Offline environment — using latest verified RU Mess schedule.' };
   }
 
   try {
-    const res = await fetch('/api/ru-mess', { cache: 'no-store' });
-    if (!res.ok) {
+    const res = await fetch(`/api/ru-mess?t=${Date.now()}`, { cache: 'no-store' });
+    const contentType = res.headers?.get?.('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
       throw new Error(`HTTP ${res.status}`);
     }
     const data = await res.json();
+    const builtWeeklyMenu = data?.weeklyMenu
+      ? buildWeeklyMessMenuFromLivePayload({
+          weeklyMenu: data.weeklyMenu,
+          timings: data.timings,
+        })
+      : null;
+
     return {
-      ok: Boolean(data?.reachable),
-      source: data?.reachable ? 'live' : 'bundled',
-      portalTitle: data?.title || 'RU Print Portal',
+      ok: Boolean(data?.reachable && builtWeeklyMenu),
+      reachable: Boolean(data?.reachable),
+      source: builtWeeklyMenu ? 'live' : 'bundled',
+      portalTitle: data?.portalTitle || 'RU Print Portal',
+      chunkPath: data?.chunkPath || null,
+      versionHash: data?.versionHash || null,
+      timings: data?.timings || null,
+      rawPayload: builtWeeklyMenu
+        ? { weeklyMenu: data.weeklyMenu, timings: data.timings }
+        : null,
+      weeklyMenu: builtWeeklyMenu,
       announcement: data?.announcement || null,
-      syncedAt: new Date().toISOString(),
+      syncedAt: data?.syncedAt || new Date().toISOString(),
     };
   } catch {
     return {
       ok: false,
+      reachable: false,
       source: 'bundled',
       syncedAt: new Date().toISOString(),
-      message: 'Synced with verified RU Print Mon–Sun schedule.',
+      message: 'Synced with latest verified RU Print Mon–Sun schedule.',
     };
   }
 }

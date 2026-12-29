@@ -43,6 +43,8 @@ export default function StepMealPlan({
   messEnabled,
   messDayLabel,
   messAutoToday,
+  messAutoUpgradeNotice,
+  onDismissAutoUpgradeNotice,
   analyzingOutsideMeals,
   onAnalyzeOutsideMeal,
   onSelectOutsideProportion,
@@ -143,6 +145,30 @@ export default function StepMealPlan({
 
   return (
     <div className="space-y-6">
+      {messEnabled && messAutoUpgradeNotice?.text && (
+        <div
+          role="status"
+          className="no-print flex items-start justify-between gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs text-emerald-950 shadow-2xs"
+        >
+          <div className="flex items-start gap-2">
+            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+            <div>
+              <p className="font-bold">Live RU Print Menu Change Applied</p>
+              <p className="mt-0.5 text-emerald-900">{messAutoUpgradeNotice.text}</p>
+            </div>
+          </div>
+          {onDismissAutoUpgradeNotice && (
+            <button
+              type="button"
+              onClick={onDismissAutoUpgradeNotice}
+              className="shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Top Coverage & Daily Macro Dashboard */}
       <section className="print-flat-card rounded-2xl border border-stone-200/90 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-100 pb-5">

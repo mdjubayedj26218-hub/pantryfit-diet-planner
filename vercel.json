@@ -3,6 +3,9 @@
   "functions": {
     "api/chat.js": {
       "maxDuration": 30
+    },
+    "api/ru-mess.js": {
+      "maxDuration": 15
     }
   }
 }

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import Header from './components/Header';
 import StepGoalSetup from './components/StepGoalSetup';
 import StepKitchenPantry from './components/StepKitchenPantry';
@@ -13,6 +13,9 @@ import {
   inferCustomFoodProfile,
 } from './data/foodDatabase';
 import {
+  RU_WEEKLY_MESS_MENU,
+  buildWeeklyMessMenuFromLivePayload,
+  summarizeMessMenuDiff,
   getDayKeyForDate,
   getLocalDateStamp,
   getMessMenuForDay,
@@ -65,7 +68,10 @@ function createDefaultMessState() {
     manualDayKey: getDayKeyForDate(),
     lastAutoDate: getLocalDateStamp(),
     excludedMessIdsByDay: {},
+    liveRawPayload: null,
+    liveVersionHash: null,
     liveSyncInfo: null,
+    autoUpgradeNotice: null,
   };
 }
 
@@ -165,6 +171,11 @@ export default function App() {
   const [apiModalOpen, setApiModalOpen] = useState(false);
   const [apiKeyInfo, setApiKeyInfo] = useState(() => getActiveApiKeyInfo());
 
+  const messStateRef = useRef(messState);
+  messStateRef.current = messState;
+  const lastLiveCheckAtRef = useRef(0);
+  const syncInFlightRef = useRef(false);
+
   useEffect(() => {
     let cancelled = false;
     checkChatProxyStatus().then(() => {
@@ -177,9 +188,107 @@ export default function App() {
     };
   }, []);
 
-  // Daily rollover check for RU Mess Auto-Sync
+  const runLiveMessSync = useCallback(async ({ force = false } = {}) => {
+    const current = messStateRef.current;
+    if (!current.enabled) return;
+    if (syncInFlightRef.current) return;
+
+    const now = Date.now();
+    if (!force && now - lastLiveCheckAtRef.current < 10_000) {
+      return;
+    }
+
+    syncInFlightRef.current = true;
+    lastLiveCheckAtRef.current = now;
+    if (force) setSyncingMess(true);
+
+    try {
+      const info = await checkLiveRuMessUpdate();
+      const todayStamp = getLocalDateStamp();
+      const currentSnap = messStateRef.current;
+      const timeLabel = new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      if (!info.ok || !info.weeklyMenu) {
+        setMessState((prev) => ({
+          ...prev,
+          liveSyncInfo: {
+            ...info,
+            dateStamp: todayStamp,
+            message:
+              info.message ||
+              `Using verified RU Print schedule (offline check at ${timeLabel}).`,
+          },
+        }));
+        return;
+      }
+
+      const prevBuiltMenu = currentSnap.liveRawPayload
+        ? buildWeeklyMessMenuFromLivePayload(currentSnap.liveRawPayload)
+        : RU_WEEKLY_MESS_MENU;
+
+      const hasNewHash = Boolean(
+        info.versionHash && info.versionHash !== currentSnap.liveVersionHash
+      );
+      const diff = hasNewHash
+        ? summarizeMessMenuDiff(prevBuiltMenu, info.weeklyMenu)
+        : { changed: false, changedSlots: [], summaryText: '' };
+
+      if (diff.changed && diff.changedSlots.length > 0) {
+        const activeDay = currentSnap.autoFollowToday
+          ? getDayKeyForDate()
+          : currentSnap.manualDayKey;
+        const activeChangedMealIds = diff.changedSlots
+          .filter((entry) => entry.startsWith(`${activeDay}:`))
+          .map((entry) => entry.split(':')[1]);
+        if (activeChangedMealIds.length > 0) {
+          setRecipesByMeal((oldRecipes) => {
+            const nextRecipes = { ...oldRecipes };
+            for (const slotId of activeChangedMealIds) {
+              delete nextRecipes[slotId];
+            }
+            return nextRecipes;
+          });
+        }
+      }
+
+      setMessState((prev) => {
+        const upgradeNotice = diff.changed
+          ? {
+              text: diff.summaryText,
+              syncedAt: info.syncedAt,
+              versionHash: info.versionHash,
+            }
+          : prev.autoUpgradeNotice;
+
+        return {
+          ...prev,
+          liveRawPayload: info.rawPayload || prev.liveRawPayload,
+          liveVersionHash: info.versionHash || prev.liveVersionHash,
+          autoUpgradeNotice: upgradeNotice,
+          liveSyncInfo: {
+            ok: true,
+            source: 'live',
+            portalTitle: info.portalTitle || 'RU Print Portal',
+            announcement: info.announcement || null,
+            versionHash: info.versionHash || null,
+            dateStamp: todayStamp,
+            syncedAt: info.syncedAt,
+            message: `Auto-synced live with ${info.portalTitle || 'RU Print Portal'} (ru-print.vercel.app) · Checked ${timeLabel} (auto-updates on tab switch & every 60s).`,
+          },
+        };
+      });
+    } finally {
+      syncInFlightRef.current = false;
+      if (force) setSyncingMess(false);
+    }
+  }, []);
+
+  // Daily rollover + immediate live auto-upgrade watcher (on mount, window focus, visibility, & every 60s)
   useEffect(() => {
-    const checkDateRollover = () => {
+    const checkDateAndMenu = () => {
       const todayStamp = getLocalDateStamp();
       const todayDayKey = getDayKeyForDate();
       setMessState((prev) => {
@@ -197,43 +306,34 @@ export default function App() {
         if (prev.dateStamp === todayStamp) return prev;
         return { dateStamp: todayStamp, bySlot: {} };
       });
+      if (messStateRef.current.enabled) {
+        runLiveMessSync({ force: false });
+      }
     };
 
-    checkDateRollover();
-    const interval = setInterval(checkDateRollover, 60_000);
-    window.addEventListener('focus', checkDateRollover);
-    document.addEventListener('visibilitychange', checkDateRollover);
+    checkDateAndMenu();
+
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        checkDateAndMenu();
+      }
+    }, 60_000);
+
+    const handleWakeCheck = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        checkDateAndMenu();
+      }
+    };
+
+    window.addEventListener('focus', handleWakeCheck);
+    document.addEventListener('visibilitychange', handleWakeCheck);
 
     return () => {
       clearInterval(interval);
-      window.removeEventListener('focus', checkDateRollover);
-      document.removeEventListener('visibilitychange', checkDateRollover);
+      window.removeEventListener('focus', handleWakeCheck);
+      document.removeEventListener('visibilitychange', handleWakeCheck);
     };
-  }, []);
-
-  useEffect(() => {
-    if (!messState.enabled) return;
-    const todayStamp = getLocalDateStamp();
-    if (messState.liveSyncInfo?.dateStamp === todayStamp) return;
-
-    let cancelled = false;
-    checkLiveRuMessUpdate().then((info) => {
-      if (cancelled) return;
-      setMessState((prev) => ({
-        ...prev,
-        liveSyncInfo: {
-          ...info,
-          dateStamp: todayStamp,
-          message: info.ok
-            ? `Synced live with ${info.portalTitle} (ru-print.vercel.app) for ${getDayKeyForDate().toUpperCase()}.`
-            : info.message || 'Using verified RU Print Mon–Sun schedule.',
-        },
-      }));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [messState.enabled, messState.liveSyncInfo?.dateStamp]);
+  }, [runLiveMessSync]);
 
   // Persist app state cleanly to localStorage
   useEffect(() => {
@@ -277,19 +377,29 @@ export default function App() {
     ? getDayKeyForDate()
     : messState.manualDayKey;
 
+  const liveWeeklyMenu = useMemo(
+    () =>
+      messState.liveRawPayload
+        ? buildWeeklyMessMenuFromLivePayload(messState.liveRawPayload)
+        : null,
+    [messState.liveRawPayload]
+  );
+
   const activeMessMenu = useMemo(
     () =>
       getMessMenuForDay(
         effectiveMessDayKey,
         messState.excludedMessIdsByDay?.[effectiveMessDayKey] || [],
         goalProfile.dietMode,
-        goalProfile.includeEggs
+        goalProfile.includeEggs,
+        liveWeeklyMenu
       ),
     [
       effectiveMessDayKey,
       messState.excludedMessIdsByDay,
       goalProfile.dietMode,
       goalProfile.includeEggs,
+      liveWeeklyMenu,
     ]
   );
 
@@ -482,23 +592,20 @@ export default function App() {
   };
 
   const handleSyncLiveMess = async () => {
-    setSyncingMess(true);
-    const info = await checkLiveRuMessUpdate();
-    const todayStamp = getLocalDateStamp();
     setMessState((prev) => ({
       ...prev,
       autoFollowToday: true,
       manualDayKey: getDayKeyForDate(),
-      lastAutoDate: todayStamp,
-      liveSyncInfo: {
-        ...info,
-        dateStamp: todayStamp,
-        message: info.ok
-          ? `Live sync confirmed with ${info.portalTitle} (ru-print.vercel.app) · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
-          : info.message || 'Using verified RU Print Mon–Sun schedule.',
-      },
+      lastAutoDate: getLocalDateStamp(),
     }));
-    setSyncingMess(false);
+    await runLiveMessSync({ force: true });
+  };
+
+  const handleDismissAutoUpgradeNotice = () => {
+    setMessState((prev) => ({
+      ...prev,
+      autoUpgradeNotice: null,
+    }));
   };
 
   const handleGenerateRecipe = async (meal, previousRecipeName = '') => {
@@ -746,6 +853,7 @@ export default function App() {
             onSetMessAutoToday={handleSetMessAutoToday}
             onToggleMessItemExcluded={handleToggleMessItemExcluded}
             onSyncLiveMess={handleSyncLiveMess}
+            onDismissAutoUpgradeNotice={handleDismissAutoUpgradeNotice}
           />
         )}
 
@@ -767,6 +875,8 @@ export default function App() {
             messEnabled={messState.enabled}
             messDayLabel={activeMessMenu.dayLabel}
             messAutoToday={messState.autoFollowToday}
+            messAutoUpgradeNotice={messState.autoUpgradeNotice}
+            onDismissAutoUpgradeNotice={handleDismissAutoUpgradeNotice}
             analyzingOutsideMeals={analyzingOutsideMeals}
             onAnalyzeOutsideMeal={handleAnalyzeOutsideMeal}
             onSelectOutsideProportion={handleSelectOutsideProportion}

@@ -54,6 +54,7 @@ export default function StepKitchenPantry({
   onSetMessAutoToday,
   onToggleMessItemExcluded,
   onSyncLiveMess,
+  onDismissAutoUpgradeNotice,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
@@ -309,6 +310,29 @@ export default function StepKitchenPantry({
               </div>
             </div>
 
+            {messState.autoUpgradeNotice?.text && (
+              <div
+                role="status"
+                className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-950"
+              >
+                <div className="flex items-start gap-2">
+                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                  <div>
+                    <p className="font-bold">Menu Automatically Upgraded!</p>
+                    <p className="mt-0.5 text-emerald-900">{messState.autoUpgradeNotice.text}</p>
+                  </div>
+                </div>
+                {onDismissAutoUpgradeNotice && (
+                  <button
+                    type="button"
+                    onClick={onDismissAutoUpgradeNotice}
+                    className="shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                )}
+              </div>
+            )}
             {messState.liveSyncInfo?.message && (
               <p className="mt-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-[11px] text-stone-600">
                 {messState.liveSyncInfo.message}
